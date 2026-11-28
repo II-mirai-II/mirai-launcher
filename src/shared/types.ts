@@ -1,0 +1,214 @@
+export type SkinModel = 'classic' | 'slim'
+export type SessionMode = 'solo' | 'host' | 'join'
+
+export interface SessionConfig {
+  mode: SessionMode
+  /** Nome exibido para os outros devs na descoberta da LAN. */
+  hostName: string
+  /** Porta do servidor de sessão embutido (modo "host"). */
+  hostPort: number
+  /** Senha opcional exigida para registrar-se na sessão hospedada. */
+  hostPassword: string
+  /** host:porta do servidor de sessão remoto (modo "join"). */
+  joinAddress: string
+  joinPassword: string
+}
+
+export interface ModpackConfig {
+  /** "dono/repositorio" no GitHub. */
+  repo: string
+  /** Branch ou tag. */
+  ref: string
+}
+
+export interface AppConfig {
+  /** Identificador estável desta instalação; reserva o nickname no servidor de sessão. */
+  clientId: string
+  nickname: string
+  skinModel: SkinModel
+  activeInstanceId: string | null
+  /** true = RAM decidida por autoMemoryMb(); false = usa memoryMb. */
+  memoryAuto: boolean
+  memoryMb: number
+  showBetas: boolean
+  /** Major do Java instalado pelo botão "Instalar Java". */
+  javaMajor: number
+  modpack: ModpackConfig
+  session: SessionConfig
+  /** false = mostra as boas-vindas do preset (nick e senha) na próxima abertura. */
+  onboarded: boolean
+  /** Com preset: o botão Jogar já entra no servidor do grupo. */
+  joinOnPlay: boolean
+  /** Com o jogo aberto, o launcher sai da barra de tarefas e fica só na bandeja do Windows. */
+  trayWhilePlaying: boolean
+}
+
+export type ConfigPatch = Partial<Omit<AppConfig, 'session' | 'modpack'>> & {
+  session?: Partial<SessionConfig>
+  modpack?: Partial<ModpackConfig>
+}
+
+export interface Instance {
+  id: string
+  name: string
+  minecraft: string
+  neoforge: string
+  /** Id da versão instalada em minecraft/versions (ex.: "neoforge-21.1.80"). */
+  versionId?: string
+  /** Java manual para esta instância (sobrepõe os runtimes instalados). */
+  javaPath?: string
+  memoryMb?: number
+  origin: 'manual' | 'modpack'
+  createdAt: number
+}
+
+export interface InstanceView extends Instance {
+  installed: boolean
+  dir: string
+}
+
+export interface JavaRuntimeInfo {
+  major: number
+  /** Caminho completo do java.exe. */
+  path: string
+  /** Texto da versão, ex.: "25.0.4". */
+  version: string
+}
+
+// ---------- Modpack ----------
+
+export interface PackFile {
+  /** Caminho relativo à pasta da instância, com "/" como separador. */
+  path: string
+  sha1: string
+  size: number
+  /** URL alternativa (fora do repositório, ex.: asset de Release). */
+  url?: string
+  /** false = só baixa se o arquivo ainda não existir (não sobrescreve configs locais). */
+  overwrite?: boolean
+}
+
+export interface PackManifest {
+  formatVersion: 1
+  name: string
+  version: string
+  minecraft: string
+  neoforge: string
+  files: PackFile[]
+}
+
+/** Registro do que o launcher instalou na última sincronização. */
+export interface PackState {
+  repo: string
+  ref: string
+  name: string
+  version: string
+  manifestSha1: string
+  /** path -> sha1 dos arquivos instalados pelo launcher. */
+  files: Record<string, string>
+  syncedAt: number
+}
+
+export interface PackCheckResult {
+  remote: { name: string; version: string; minecraft: string; neoforge: string; fileCount: number }
+  installedVersion: string | null
+  updateAvailable: boolean
+  instanceId: string | null
+}
+
+export interface PackSyncResult {
+  instanceId: string
+  downloaded: number
+  removed: number
+  kept: number
+  version: string
+}
+
+// ---------- Sessão (skins multiplayer) ----------
+
+export interface DiscoveredHost {
+  id: string
+  name: string
+  hostNick: string
+  address: string
+  port: number
+  passwordRequired: boolean
+  lastSeen: number
+}
+
+export interface SessionStatus {
+  mode: SessionMode
+  running: boolean
+  /** URL do servidor de sessão em uso por este launcher (embutido ou remoto). */
+  apiRoot: string | null
+  /** IPs desta máquina que os outros jogadores podem usar (modo host). */
+  lanAddresses: string[]
+  port: number
+}
+
+export interface SessionTestResult {
+  ok: boolean
+  serverName?: string
+  passwordRequired?: boolean
+  error?: string
+}
+
+// ---------- Tarefas, jogo e servidor dedicado ----------
+
+export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated'
+
+export interface ProgressEvent {
+  kind: TaskKind
+  stage: string
+  current: number
+  total: number
+  message: string
+  /** true no evento final, com sucesso ou erro. */
+  done?: boolean
+  error?: string
+}
+
+export interface GameState {
+  running: boolean
+  instanceId: string | null
+  pid: number | null
+}
+
+export interface GameLogLine {
+  stream: 'stdout' | 'stderr' | 'launcher'
+  line: string
+}
+
+export interface SkinInfo {
+  /** PNG como data URL, ou null se nenhuma skin foi definida. */
+  dataUrl: string | null
+}
+
+export interface DedicatedRequest {
+  dir: string
+  minecraft: string
+  neoforge: string
+  /** Endereço público do servidor de sessão (host ou IP) que os jogadores vão usar. */
+  sessionHost: string
+  sessionPort: number
+}
+
+export interface DedicatedResult {
+  dir: string
+  startCommand: string
+  sessionCommand: string
+}
+
+export interface AppInfo {
+  version: string
+  dataDir: string
+  platform: string
+  defaultJavaMajor: number
+  /** RAM total desta máquina. */
+  totalMemoryMb: number
+  /** RAM que o modo automático dá ao jogo nesta máquina. */
+  autoMemoryMb: number
+}
+
+export const DEFAULT_SESSION_PORT = 25585
+export const DISCOVERY_PORT = 25586

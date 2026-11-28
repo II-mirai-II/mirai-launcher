@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { isValidNickname } from '@shared/nickname'
+import { applyPreset, PRESET } from '@shared/preset'
+import { DEFAULT_SESSION_PORT, type AppConfig, type ConfigPatch } from '@shared/types'
+import { paths } from './paths'
+
+export const DEFAULT_JAVA_MAJOR = 25
+
+function defaultConfig(): AppConfig {
+  return {
+    clientId: randomUUID(),
+    nickname: `Dev${Math.floor(1000 + Math.random() * 9000)}`,
+    skinModel: 'classic',
+    activeInstanceId: null,
+    memoryAuto: true,
+    memoryMb: 4096,
+    showBetas: false,
+    javaMajor: DEFAULT_JAVA_MAJOR,
+    modpack: { repo: '', ref: 'main' },
+    session: {
+      mode: 'solo',
+      hostName: 'Sessão de teste',
+      hostPort: DEFAULT_SESSION_PORT,
+      hostPassword: '',
+      joinAddress: '',
+      joinPassword: ''
+    },
+    onboarded: false,
+    joinOnPlay: true,
+    trayWhilePlaying: true
+  }
+}
+
+let cached: AppConfig | null = null
+
+/** Grava JSON de forma atômica (arquivo temporário + rename). */
+export async function writeJsonAtomic(file: string, data: unknown): Promise<void> {
+  await mkdir(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
+  await rename(tmp, file)
+}
+
+export async function readJsonFile<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8')) as T
+  } catch {
+    return null
+  }
+}
+
+export async function loadConfig(): Promise<AppConfig> {
+  if (cached) return cached
+  const defaults = defaultConfig()
+  const stored = await readJsonFile<Partial<AppConfig>>(paths.config())
+  cached = applyPreset(
+    {
+      ...defaults,
+      ...stored,
+      modpack: { ...defaults.modpack, ...stored?.modpack },
+      session: { ...defaults.session, ...stored?.session }
+    },
+    PRESET,
+    !stored
+  )
+  if (!stored) await writeJsonAtomic(paths.config(), cached)
+  return cached
+}
+
+export function getConfig(): AppConfig {
+  if (!cached) throw new Error('Configuração ainda não carregada.')
+  return cached
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === 'number' ? Math.round(value) : NaN
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+
+const REPO_REGEX = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+const REF_REGEX = /^[A-Za-z0-9_./-]+$/
+
+/** Aplica um patch validando cada campo; valores inválidos são ignorados (ou rejeitados com mensagem). */
+export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
+  const current = await loadConfig()
+  const next: AppConfig = { ...current, modpack: { ...current.modpack }, session: { ...current.session } }
+
+  if (patch.nickname !== undefined) {
+    if (!isValidNickname(patch.nickname)) throw new Error('Nickname inválido: use 3 a 16 letras, números ou _.')
+    next.nickname = patch.nickname
+  }
+  if (patch.skinModel === 'classic' || patch.skinModel === 'slim') next.skinModel = patch.skinModel
+  if (patch.activeInstanceId !== undefined) next.activeInstanceId = patch.activeInstanceId
+  if (patch.memoryMb !== undefined) next.memoryMb = clampInt(patch.memoryMb, 1024, 32768, current.memoryMb)
+  if (patch.memoryAuto !== undefined) next.memoryAuto = Boolean(patch.memoryAuto)
+  if (patch.showBetas !== undefined) next.showBetas = Boolean(patch.showBetas)
+  if (patch.javaMajor !== undefined) next.javaMajor = clampInt(patch.javaMajor, 8, 99, current.javaMajor)
+  if (patch.onboarded !== undefined) next.onboarded = Boolean(patch.onboarded)
+  if (patch.joinOnPlay !== undefined) next.joinOnPlay = Boolean(patch.joinOnPlay)
+  if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
+
+  if (patch.modpack) {
+    const { repo, ref } = patch.modpack
+    if (repo !== undefined) {
+      const trimmed = repo.trim()
+      if (trimmed && !REPO_REGEX.test(trimmed)) throw new Error('Repositório inválido: use o formato "dono/repositorio".')
+      next.modpack.repo = trimmed
+    }
+    if (ref !== undefined) {
+      const trimmed = ref.trim() || 'main'
+      if (!REF_REGEX.test(trimmed) || trimmed.includes('..')) throw new Error('Branch/tag inválida.')
+      next.modpack.ref = trimmed
+    }
+  }
+
+  if (patch.session) {
+    const s = patch.session
+    if (s.mode === 'solo' || s.mode === 'host' || s.mode === 'join') next.session.mode = s.mode
+    if (s.hostName !== undefined) next.session.hostName = s.hostName.trim().slice(0, 40) || current.session.hostName
+    if (s.hostPort !== undefined) next.session.hostPort = clampInt(s.hostPort, 1024, 65535, current.session.hostPort)
+    if (s.hostPassword !== undefined) next.session.hostPassword = s.hostPassword.slice(0, 64)
+    if (s.joinAddress !== undefined) next.session.joinAddress = s.joinAddress.trim()
+    if (s.joinPassword !== undefined) next.session.joinPassword = s.joinPassword.slice(0, 64)
+  }
+
+  cached = next
+  await writeJsonAtomic(paths.config(), next)
+  return next
+}

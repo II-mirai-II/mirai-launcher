@@ -1,0 +1,110 @@
+import type { MinecraftNeoForgeGroup } from './neoforge'
+import type {
+  AppConfig,
+  AppInfo,
+  ConfigPatch,
+  DedicatedRequest,
+  DedicatedResult,
+  DiscoveredHost,
+  GameLogLine,
+  GameState,
+  Instance,
+  InstanceView,
+  JavaRuntimeInfo,
+  PackCheckResult,
+  PackManifest,
+  PackSyncResult,
+  ProgressEvent,
+  SessionStatus,
+  SessionTestResult,
+  SkinInfo
+} from './types'
+
+/** Chamadas renderer -> main (ipcRenderer.invoke). */
+export interface IpcInvokeMap {
+  'app:info': { req: void; res: AppInfo }
+  'app:open': { req: { target: 'data' | 'instance' | 'logs' | 'skins'; instanceId?: string }; res: void }
+  'app:openExternal': { req: string; res: void }
+
+  'config:get': { req: void; res: AppConfig }
+  'config:set': { req: ConfigPatch; res: AppConfig }
+
+  'java:list': { req: void; res: JavaRuntimeInfo[] }
+  'java:install': { req: { major: number }; res: JavaRuntimeInfo }
+
+  'versions:list': {
+    req: { includeBeta: boolean; refresh?: boolean }
+    res: { groups: MinecraftNeoForgeGroup[]; fromCache: boolean }
+  }
+
+  'instances:list': { req: void; res: InstanceView[] }
+  'instances:create': { req: { name: string; minecraft: string; neoforge: string }; res: Instance }
+  'instances:delete': { req: { id: string }; res: void }
+  'instances:install': { req: { id: string }; res: Instance }
+
+  'skin:get': { req: void; res: SkinInfo }
+  'skin:import': { req: void; res: SkinInfo | null }
+  'skin:clear': { req: void; res: void }
+
+  'cape:get': { req: void; res: SkinInfo }
+  'cape:import': { req: void; res: SkinInfo | null }
+  'cape:clear': { req: void; res: void }
+
+  'modpack:check': { req: void; res: PackCheckResult }
+  'modpack:sync': { req: void; res: PackSyncResult }
+  'modpack:token': { req: { token?: string }; res: { hasToken: boolean } }
+  'modpack:readLocal': { req: { dir: string }; res: PackManifest | null }
+  'modpack:generate': { req: GenerateManifestRequest; res: { path: string; fileCount: number; warnings: string[] } }
+
+  'session:status': { req: void; res: SessionStatus }
+  'session:apply': { req: void; res: SessionStatus }
+  'session:test': { req: { address: string }; res: SessionTestResult }
+  /** Aplica a sessão e registra o jogador agora: confere senha e nick antes de abrir o jogo. */
+  'session:verify': { req: void; res: void }
+  'session:discover': { req: { enabled: boolean }; res: void }
+
+  'game:launch': { req: { instanceId: string; joinServer?: string }; res: void }
+  'game:stop': { req: void; res: void }
+  'game:state': { req: void; res: GameState }
+
+  'dedicated:create': { req: DedicatedRequest; res: DedicatedResult }
+  'dialog:pickDir': { req: { title?: string }; res: string | null }
+}
+
+export interface GenerateManifestRequest {
+  /** Raiz do repositório do modpack (onde ficam mods/, config/ e o mirai-pack.json). */
+  dir: string
+  name: string
+  version: string
+  minecraft: string
+  neoforge: string
+  /** Pastas incluídas no manifesto. Vazio = ["mods", "config"]. */
+  folders: string[]
+  /** Arquivos soltos da raiz da instância (ex.: "options.txt"). */
+  files?: string[]
+}
+
+/** Eventos main -> renderer (webContents.send). */
+export interface IpcEventMap {
+  'task:progress': ProgressEvent
+  'game:log': GameLogLine
+  'game:state': GameState
+  'session:peers': DiscoveredHost[]
+}
+
+export type InvokeChannel = keyof IpcInvokeMap
+export type EventChannel = keyof IpcEventMap
+
+export type InvokeReq<K extends InvokeChannel> = IpcInvokeMap[K]['req']
+export type InvokeRes<K extends InvokeChannel> = IpcInvokeMap[K]['res']
+
+/** Envelope devolvido pelo main para não perder a mensagem de erro original no IPC. */
+export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
+
+export interface MiraiApi {
+  invoke<K extends InvokeChannel>(
+    channel: K,
+    ...args: InvokeReq<K> extends void ? [] : [InvokeReq<K>]
+  ): Promise<InvokeRes<K>>
+  on<K extends EventChannel>(channel: K, listener: (payload: IpcEventMap[K]) => void): () => void
+}

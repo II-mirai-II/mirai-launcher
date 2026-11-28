@@ -1,0 +1,261 @@
+import { createPublicKey, createVerify, randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createSessionServer, type SessionServer } from '../src/session-server/server'
+import { offlineUuid, undashedUuid } from '../src/shared/uuid'
+import { makePng } from './helpers'
+
+let dir: string
+let server: SessionServer
+let root: string
+
+async function post(path: string, body: unknown): Promise<Response> {
+  return fetch(`${root}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+async function register(nickname: string, clientId: string, extra: Record<string, unknown> = {}) {
+  return post('/mirai/register', { nickname, clientId, ...extra })
+}
+
+function verifySignature(publicKeyPem: string, value: string, signature: string): boolean {
+  const verifier = createVerify('RSA-SHA1')
+  verifier.update(value, 'utf8')
+  return verifier.verify(createPublicKey(publicKeyPem), signature, 'base64')
+}
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'mirai-session-'))
+  server = createSessionServer({ dataDir: dir, host: '127.0.0.1', port: 0, publicHost: '192.168.1.50', publicPort: 25585 })
+  const { port } = await server.start()
+  root = `http://127.0.0.1:${port}`
+}, 60_000)
+
+afterAll(async () => {
+  await server.stop()
+  await rm(dir, { recursive: true, force: true })
+})
+
+describe('metadados', () => {
+  it('expõe chave pública e skinDomains do publicHost', async () => {
+    const meta = (await (await fetch(`${root}/`)).json()) as {
+      meta: { implementationName: string }
+      skinDomains: string[]
+      signaturePublickey: string
+    }
+    expect(meta.meta.implementationName).toBe('mirai-session-server')
+    expect(meta.skinDomains).toEqual(['192.168.1.50'])
+    expect(meta.signaturePublickey).toContain('BEGIN PUBLIC KEY')
+  })
+})
+
+describe('fluxo register -> join -> hasJoined', () => {
+  const skin = makePng(64, 64)
+
+  it('entrega perfil com textures assinada e URL pública alcançável pelos outros jogadores', async () => {
+    const res = await register('Alice', 'client-alice-0001', { skinPngBase64: skin.toString('base64'), model: 'slim' })
+    expect(res.status).toBe(200)
+    const { accessToken, uuid } = (await res.json()) as { accessToken: string; uuid: string }
+    expect(uuid).toBe(offlineUuid('Alice'))
+
+    const joinRes = await post('/sessionserver/session/minecraft/join', {
+      accessToken,
+      selectedProfile: undashedUuid(uuid),
+      serverId: 'abc123'
+    })
+    expect(joinRes.status).toBe(204)
+
+    const has = await fetch(`${root}/sessionserver/session/minecraft/hasJoined?username=Alice&serverId=abc123`)
+    expect(has.status).toBe(200)
+    const profile = (await has.json()) as { id: string; name: string; properties: { name: string; value: string; signature: string }[] }
+    expect(profile.id).toBe(undashedUuid(uuid))
+    expect(profile.name).toBe('Alice')
+
+    const prop = profile.properties[0]
+    expect(prop.name).toBe('textures')
+    expect(verifySignature(server.publicKeyPem, prop.value, prop.signature)).toBe(true)
+
+    const textures = JSON.parse(Buffer.from(prop.value, 'base64').toString('utf8')) as {
+      profileName: string
+      textures: { SKIN: { url: string; metadata?: { model: string } } }
+    }
+    expect(textures.profileName).toBe('Alice')
+    expect(textures.textures.SKIN.metadata).toEqual({ model: 'slim' })
+    expect(textures.textures.SKIN.url).toMatch(/^http:\/\/192\.168\.1\.50:25585\/textures\/[a-f0-9]{64}$/)
+
+    // A textura é servida pelo servidor (trocando o host público pelo endereço local do teste).
+    const hash = textures.textures.SKIN.url.split('/').pop()
+    const png = await fetch(`${root}/textures/${hash}`)
+    expect(png.status).toBe(200)
+    expect(png.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await png.arrayBuffer()).equals(skin)).toBe(true)
+  })
+
+  it('hasJoined só vale uma vez e exige o mesmo username', async () => {
+    const reg = (await (await register('Bob', 'client-bob-00001')).json()) as { accessToken: string; uuid: string }
+    await post('/sessionserver/session/minecraft/join', { accessToken: reg.accessToken, selectedProfile: undashedUuid(reg.uuid), serverId: 'srv-1' })
+
+    const wrong = await fetch(`${root}/sessionserver/session/minecraft/hasJoined?username=Eve&serverId=srv-1`)
+    expect(wrong.status).toBe(204)
+    const ok = await fetch(`${root}/sessionserver/session/minecraft/hasJoined?username=bob&serverId=srv-1`)
+    expect(ok.status).toBe(200)
+    const again = await fetch(`${root}/sessionserver/session/minecraft/hasJoined?username=Bob&serverId=srv-1`)
+    expect(again.status).toBe(204)
+  })
+
+  it('join com token inválido é recusado', async () => {
+    const res = await post('/sessionserver/session/minecraft/join', { accessToken: 'nope', selectedProfile: 'x', serverId: 'y' })
+    expect(res.status).toBe(403)
+  })
+
+  it('perfil por UUID: assina só com unsigned=false', async () => {
+    const id = undashedUuid(offlineUuid('Alice'))
+    const unsigned = (await (await fetch(`${root}/sessionserver/session/minecraft/profile/${id}`)).json()) as {
+      properties: { signature?: string }[]
+    }
+    expect(unsigned.properties[0].signature).toBeUndefined()
+    const signed = (await (await fetch(`${root}/sessionserver/session/minecraft/profile/${id}?unsigned=false`)).json()) as {
+      properties: { signature?: string }[]
+    }
+    expect(signed.properties[0].signature).toBeTruthy()
+    expect((await fetch(`${root}/sessionserver/session/minecraft/profile/${'0'.repeat(32)}`)).status).toBe(204)
+  })
+
+  it('busca de perfis por nome', async () => {
+    const res = await post('/api/profiles/minecraft', ['alice', 'ninguem'])
+    expect(await res.json()).toEqual([{ id: undashedUuid(offlineUuid('Alice')), name: 'Alice' }])
+  })
+})
+
+describe('regras de registro', () => {
+  it('recusa nick em uso por outro cliente, mas permite o mesmo cliente', async () => {
+    expect((await register('Carol', 'client-carol-001')).status).toBe(200)
+    expect((await register('Carol', 'client-carol-001')).status).toBe(200)
+    const intruso = await register('Carol', 'client-intruso-1')
+    expect(intruso.status).toBe(409)
+  })
+
+  it('valida nick, clientId e skin', async () => {
+    expect((await register('x', 'client-valid-001')).status).toBe(400)
+    expect((await register('Dave', 'curto')).status).toBe(400)
+    const wrongSize = await register('Dave', 'client-dave-0001', { skinPngBase64: makePng(32, 32).toString('base64') })
+    expect(wrongSize.status).toBe(400)
+    const notPng = await register('Dave', 'client-dave-0001', { skinPngBase64: Buffer.from('texto qualquer').toString('base64') })
+    expect(notPng.status).toBe(400)
+  })
+
+  it('aceita skin 64x32 (formato antigo)', async () => {
+    expect((await register('Erin', randomUUID(), { skinPngBase64: makePng(64, 32).toString('base64') })).status).toBe(200)
+  })
+
+  it('cabeça do jogador por UUID ou nick; sem skin, redireciona para a padrão', async () => {
+    await register('Cabeca', 'client-cabeca-001', { skinPngBase64: makePng(64, 64).toString('base64') })
+    for (const id of [undashedUuid(offlineUuid('Cabeca')), offlineUuid('Cabeca'), 'cabeca.png']) {
+      const res = await fetch(`${root}/mirai/head/${id}`)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('image/png')
+      const png = Buffer.from(await res.arrayBuffer())
+      expect(png.readUInt32BE(16)).toBe(128) // largura no IHDR
+    }
+    await register('SemSkin', 'client-semskin-01')
+    const fallback = await fetch(`${root}/mirai/head/SemSkin`, { redirect: 'manual' })
+    expect(fallback.status).toBe(302)
+    expect(fallback.headers.get('location')).toContain('MHF_Steve')
+  })
+
+  it('rota desconhecida devolve 404 no formato Yggdrasil', async () => {
+    const res = await fetch(`${root}/nao-existe`)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toMatchObject({ error: 'NotFoundException' })
+  })
+})
+
+describe('capa', () => {
+  const cape = makePng(64, 32, [20, 120, 200, 255])
+
+  async function textures(nick: string): Promise<Record<string, { url: string }>> {
+    const id = undashedUuid(offlineUuid(nick))
+    const profile = (await (await fetch(`${root}/sessionserver/session/minecraft/profile/${id}`)).json()) as {
+      properties: { value: string }[]
+    }
+    return (JSON.parse(Buffer.from(profile.properties[0].value, 'base64').toString('utf8')) as { textures: Record<string, { url: string }> }).textures
+  }
+
+  it('publica CAPE no perfil e serve o PNG enviado', async () => {
+    expect((await register('Hugo', 'client-hugo-0001', { capePngBase64: cape.toString('base64') })).status).toBe(200)
+    const found = await textures('Hugo')
+    expect(found.CAPE.url).toMatch(/^http:\/\/192\.168\.1\.50:25585\/textures\/[a-f0-9]{64}$/)
+    expect(found.SKIN).toBeUndefined()
+    const png = await fetch(`${root}/textures/${found.CAPE.url.split('/').pop()}`)
+    expect(png.status).toBe(200)
+    expect(Buffer.from(await png.arrayBuffer()).equals(cape)).toBe(true)
+  })
+
+  it('sem capa no registro, o perfil não tem CAPE (e registrar de novo remove a capa)', async () => {
+    expect((await register('Iris', 'client-iris-0001', { capePngBase64: cape.toString('base64') })).status).toBe(200)
+    expect((await textures('Iris')).CAPE).toBeDefined()
+    expect((await register('Iris', 'client-iris-0001')).status).toBe(200)
+    expect((await textures('Iris')).CAPE).toBeUndefined()
+  })
+
+  it('recusa capa com tamanho errado ou que não é PNG', async () => {
+    expect((await register('Hugo', 'client-hugo-0001', { capePngBase64: makePng(64, 64).toString('base64') })).status).toBe(400)
+    expect((await register('Hugo', 'client-hugo-0001', { capePngBase64: Buffer.from('texto qualquer').toString('base64') })).status).toBe(400)
+  })
+})
+
+describe('senha da sessão', () => {
+  it('exige a senha em /mirai/register', async () => {
+    const protectedDir = await mkdtemp(join(tmpdir(), 'mirai-session-pw-'))
+    const secured = createSessionServer({ dataDir: protectedDir, port: 0, password: 'segredo', publicHost: '127.0.0.1' })
+    const { port } = await secured.start()
+    try {
+      const body = { nickname: 'Frank', clientId: 'client-frank-001' }
+      const send = (extra: object) =>
+        fetch(`http://127.0.0.1:${port}/mirai/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, ...extra })
+        })
+      expect((await send({})).status).toBe(403)
+      expect((await send({ password: 'errada' })).status).toBe(403)
+      expect((await send({ password: 'segredo' })).status).toBe(200)
+      const info = (await (await fetch(`http://127.0.0.1:${port}/mirai/info`)).json()) as { passwordRequired: boolean }
+      expect(info.passwordRequired).toBe(true)
+    } finally {
+      await secured.stop()
+      await rm(protectedDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+})
+
+describe('persistência', () => {
+  it('mantém perfis e a mesma chave após reiniciar', async () => {
+    const persistDir = await mkdtemp(join(tmpdir(), 'mirai-session-persist-'))
+    const first = createSessionServer({ dataDir: persistDir, port: 0 })
+    const a = await first.start()
+    await fetch(`http://127.0.0.1:${a.port}/mirai/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'Gina', clientId: 'client-gina-0001' })
+    })
+    const key = first.publicKeyPem
+    await first.stop()
+
+    const second = createSessionServer({ dataDir: persistDir, port: 0 })
+    const b = await second.start()
+    try {
+      expect(second.publicKeyPem).toBe(key)
+      const found = await fetch(`http://127.0.0.1:${b.port}/api/profiles/minecraft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(['Gina'])
+      })
+      expect(await found.json()).toHaveLength(1)
+    } finally {
+      await second.stop()
+      await rm(persistDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+})

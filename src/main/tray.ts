@@ -1,0 +1,86 @@
+import { app, Menu, Tray, type BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { getConfig } from './config'
+import { tapEvents } from './events'
+import { stopGame } from './launch'
+
+/**
+ * Com o jogo aberto, o launcher sai da barra de tarefas e fica só na bandeja do Windows;
+ * quando o jogo fecha, a janela volta. Fechar a janela no X durante o jogo só a esconde
+ * (sair do launcher derrubaria o jogo junto).
+ */
+
+let tray: Tray | null = null
+let quitting = false
+
+function iconPath(): string | undefined {
+  const candidates = [join(process.resourcesPath, 'icon.ico'), join(app.getAppPath(), 'build', 'icon.ico'), join(process.cwd(), 'build', 'icon.ico')]
+  return candidates.find((p) => existsSync(p))
+}
+
+export function showWindow(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function toTray(win: BrowserWindow): void {
+  if (!tray) {
+    const icon = iconPath()
+    // Sem ícone não há bandeja: a janela continua visível (escondida, ficaria inacessível).
+    if (!icon) return
+    tray = new Tray(icon)
+    tray.setToolTip('Mirai Mine Launcher: jogo aberto')
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Abrir o launcher', click: () => showWindow(win) },
+        { type: 'separator' },
+        { label: 'Encerrar o jogo', click: () => stopGame() }
+      ])
+    )
+    tray.on('click', () => showWindow(win))
+  }
+  if (!win.isDestroyed()) win.hide()
+}
+
+function leaveTray(win: BrowserWindow): void {
+  if (!tray) return
+  tray.destroy()
+  tray = null
+  showWindow(win)
+}
+
+/** Usado pelo teste de fumaça: o launcher está na bandeja agora? */
+export function inTray(): boolean {
+  return tray !== null
+}
+
+export function setupTray(win: BrowserWindow): void {
+  app.on('before-quit', () => {
+    quitting = true
+  })
+  win.on('close', (event) => {
+    if (tray && !quitting) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
+  tapEvents((channel, payload) => {
+    if (channel !== 'game:state') return
+    // Uma falha aqui não pode atrapalhar quem emitiu o evento (o lançamento do jogo).
+    try {
+      if ((payload as { running: boolean }).running) {
+        if (getConfig().trayWhilePlaying) toTray(win)
+      } else {
+        leaveTray(win)
+      }
+    } catch (err) {
+      tray?.destroy()
+      tray = null
+      showWindow(win)
+      console.error('Bandeja indisponível:', err)
+    }
+  })
+}

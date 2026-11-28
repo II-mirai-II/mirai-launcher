@@ -1,0 +1,128 @@
+import { createHash } from 'node:crypto'
+import { isAbsolute, normalize, resolve, sep } from 'node:path'
+import type { PackFile, PackManifest, PackState } from '@shared/types'
+
+/** Funções puras do modpack: validação do manifesto, segurança de caminhos e plano de sincronização. */
+
+export class PackError extends Error {}
+
+export const PACK_FILE_NAME = 'mirai-pack.json'
+
+/** Caminho relativo seguro: sem absoluto, sem "..", sem unidade (C:), sem barra invertida. */
+export function isSafeRelativePath(path: string): boolean {
+  if (!path || path.includes('\\') || path.includes('\0')) return false
+  if (isAbsolute(path) || /^[A-Za-z]:/.test(path)) return false
+  const segments = path.split('/')
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) return false
+  return normalize(path).split(sep).every((s) => s !== '..')
+}
+
+/** Resolve `rel` dentro de `base`, garantindo que o resultado não escape. */
+export function resolveInside(base: string, rel: string): string {
+  if (!isSafeRelativePath(rel)) throw new PackError(`Caminho inseguro no manifesto: "${rel}"`)
+  const root = resolve(base)
+  const full = resolve(root, rel)
+  if (!full.startsWith(root + sep)) throw new PackError(`Caminho fora da instância: "${rel}"`)
+  return full
+}
+
+const SHA1_REGEX = /^[a-f0-9]{40}$/i
+
+function str(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim() === '') throw new PackError(`Manifesto inválido: campo "${field}" ausente ou vazio.`)
+  return value.trim()
+}
+
+function parseFile(raw: unknown, index: number): PackFile {
+  if (typeof raw !== 'object' || raw === null) throw new PackError(`Manifesto inválido: files[${index}] não é um objeto.`)
+  const f = raw as Record<string, unknown>
+  const path = str(f.path, `files[${index}].path`)
+  if (!isSafeRelativePath(path)) throw new PackError(`Caminho inseguro no manifesto: "${path}"`)
+  const sha1 = str(f.sha1, `files[${index}].sha1`)
+  if (!SHA1_REGEX.test(sha1)) throw new PackError(`SHA-1 inválido para "${path}".`)
+  if (typeof f.size !== 'number' || !Number.isInteger(f.size) || f.size < 0) {
+    throw new PackError(`Tamanho inválido para "${path}".`)
+  }
+  const file: PackFile = { path, sha1: sha1.toLowerCase(), size: f.size }
+  if (f.url !== undefined) {
+    const url = str(f.url, `files[${index}].url`)
+    if (!/^https:\/\//i.test(url)) throw new PackError(`A URL de "${path}" precisa ser https.`)
+    file.url = url
+  }
+  if (f.overwrite !== undefined) file.overwrite = f.overwrite !== false
+  return file
+}
+
+export function validatePackManifest(raw: unknown): PackManifest {
+  if (typeof raw !== 'object' || raw === null) throw new PackError('Manifesto inválido: não é um objeto JSON.')
+  const m = raw as Record<string, unknown>
+  if (m.formatVersion !== 1) throw new PackError('Versão de formato do manifesto não suportada (esperado formatVersion: 1).')
+  if (!Array.isArray(m.files)) throw new PackError('Manifesto inválido: "files" deve ser uma lista.')
+
+  const files = m.files.map(parseFile)
+  const seen = new Set<string>()
+  for (const f of files) {
+    const key = f.path.toLowerCase() // o Windows não diferencia maiúsculas
+    if (seen.has(key)) throw new PackError(`Caminho duplicado no manifesto: "${f.path}".`)
+    seen.add(key)
+  }
+
+  return {
+    formatVersion: 1,
+    name: str(m.name, 'name'),
+    version: str(m.version, 'version'),
+    minecraft: str(m.minecraft, 'minecraft'),
+    neoforge: str(m.neoforge, 'neoforge'),
+    files
+  }
+}
+
+export function sha1Hex(text: string | Buffer): string {
+  return createHash('sha1').update(text).digest('hex')
+}
+
+/** Estado do arquivo local usado pelo planejamento (sha1 só é calculado quando o tamanho confere). */
+export interface LocalFile {
+  exists: boolean
+  size?: number
+  sha1?: string
+}
+
+export interface SyncPlan {
+  download: PackFile[]
+  /** Arquivos instalados antes pelo launcher que saíram do manifesto e estão intactos. */
+  remove: string[]
+  /** Já atualizados ou protegidos (overwrite:false / editados pelo usuário). */
+  kept: string[]
+}
+
+/**
+ * Decide o que baixar, remover e manter.
+ *  - Só remove o que o launcher instalou e que continua idêntico ao instalado (edição do usuário é preservada).
+ *  - Arquivos que o dev colocou à mão e não estão no manifesto nunca são tocados.
+ */
+export function planSync(manifest: PackManifest, state: PackState | null, local: Map<string, LocalFile>): SyncPlan {
+  const plan: SyncPlan = { download: [], remove: [], kept: [] }
+  const inManifest = new Set(manifest.files.map((f) => f.path))
+
+  for (const file of manifest.files) {
+    const current = local.get(file.path)
+    if (!current?.exists) {
+      plan.download.push(file)
+    } else if (file.overwrite === false) {
+      plan.kept.push(file.path)
+    } else if (current.sha1 === file.sha1) {
+      plan.kept.push(file.path)
+    } else {
+      plan.download.push(file)
+    }
+  }
+
+  for (const [path, installedSha1] of Object.entries(state?.files ?? {})) {
+    if (inManifest.has(path)) continue
+    const current = local.get(path)
+    if (current?.exists && current.sha1 === installedSha1) plan.remove.push(path)
+    else if (current?.exists) plan.kept.push(path)
+  }
+  return plan
+}

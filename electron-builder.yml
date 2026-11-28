@@ -1,0 +1,28 @@
+appId: br.mirai.minelauncher
+productName: Mirai Mine Launcher
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - package.json
+extraResources:
+  - from: out/session-server/mirai-session-server.cjs
+    to: session-server/mirai-session-server.cjs
+  # Ícone da bandeja do Windows (com o jogo aberto).
+  - from: build/icon.ico
+    to: icon.ico
+asar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Mirai Mine Launcher
+  # Desinstalação limpa (dados do usuário), preservando tudo nas atualizações.
+  include: build/installer.nsh

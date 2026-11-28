@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { applyPreset, type Preset } from '../src/shared/preset'
+import type { AppConfig } from '../src/shared/types'
+
+const preset: Preset = {
+  name: 'Grupo',
+  modpack: { repo: 'dono/pack', ref: 'main' },
+  sessionAddress: '100.64.0.1:25585',
+  serverAddress: '100.64.0.1'
+}
+
+function config(overrides: Partial<AppConfig> = {}): AppConfig {
+  return {
+    clientId: 'id',
+    nickname: 'Dev1234',
+    skinModel: 'classic',
+    activeInstanceId: null,
+    memoryAuto: true,
+    memoryMb: 4096,
+    showBetas: false,
+    javaMajor: 25,
+    modpack: { repo: '', ref: 'main' },
+    session: { mode: 'solo', hostName: 'Sessão', hostPort: 25585, hostPassword: '', joinAddress: '', joinPassword: '' },
+    onboarded: false,
+    joinOnPlay: true,
+    trayWhilePlaying: true,
+    ...overrides
+  }
+}
+
+describe('preset embutido', () => {
+  it('instalação nova já sai com modpack, sessão remota e modo "entrar"', () => {
+    const out = applyPreset(config(), preset, true)
+    expect(out.modpack).toEqual({ repo: 'dono/pack', ref: 'main' })
+    expect(out.session.mode).toBe('join')
+    expect(out.session.joinAddress).toBe('100.64.0.1:25585')
+    expect(out.session.joinPassword).toBe('')
+  })
+
+  it('instalação existente só tem os campos vazios preenchidos', () => {
+    const existing = config({
+      modpack: { repo: 'outro/pack', ref: 'dev' },
+      session: { mode: 'host', hostName: 'X', hostPort: 25585, hostPassword: 's', joinAddress: '', joinPassword: 'abc' }
+    })
+    const out = applyPreset(existing, preset, false)
+    expect(out.modpack).toEqual({ repo: 'outro/pack', ref: 'dev' })
+    expect(out.session.mode).toBe('host')
+    expect(out.session.joinAddress).toBe('100.64.0.1:25585')
+    expect(out.session.joinPassword).toBe('abc')
+  })
+
+  it('sem preset nada muda', () => {
+    const base = config()
+    expect(applyPreset(base, null, true)).toBe(base)
+  })
+})

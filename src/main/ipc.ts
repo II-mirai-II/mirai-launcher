@@ -1,0 +1,136 @@
+import { app, dialog, ipcMain, shell } from 'electron'
+import { mkdir } from 'node:fs/promises'
+import { totalmem } from 'node:os'
+import { join } from 'node:path'
+import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc'
+import { autoMemoryMb } from '@shared/memory'
+import type { AppInfo } from '@shared/types'
+import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
+import { createDedicatedServer } from './dedicated'
+import { errorMessage, runTask } from './events'
+import { createInstance, deleteInstance, getInstance, listInstances } from './instances'
+import { installJava, listJavaRuntimes } from './java'
+import { gameState, isGameRunning, launchGame, stopGame } from './launch'
+import { checkPack, generatePack, readLocalManifest, setGithubToken, syncPack } from './modpack'
+import { dataRoot, paths } from './paths'
+import { applySession, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
+import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
+import { installInstance, listNeoForgeGroups } from './versions'
+
+type Handlers = { [K in InvokeChannel]: (req: InvokeReq<K>) => Promise<InvokeRes<K>> | InvokeRes<K> }
+
+const handlers: Handlers = {
+  'app:info': (): AppInfo => ({
+    version: app.getVersion(),
+    dataDir: dataRoot(),
+    platform: process.platform,
+    defaultJavaMajor: DEFAULT_JAVA_MAJOR,
+    totalMemoryMb: Math.round(totalmem() / 1024 / 1024),
+    autoMemoryMb: autoMemoryMb(totalmem())
+  }),
+
+  'app:open': async ({ target, instanceId }) => {
+    let dir: string
+    switch (target) {
+      case 'data':
+        dir = dataRoot()
+        break
+      case 'skins':
+        dir = paths.skins()
+        break
+      case 'instance':
+        if (!instanceId) throw new Error('Instância não informada.')
+        dir = paths.instanceDir((await getInstance(instanceId)).id)
+        break
+      case 'logs':
+        if (!instanceId) throw new Error('Instância não informada.')
+        dir = join(paths.instanceDir((await getInstance(instanceId)).id), 'logs')
+        break
+    }
+    await mkdir(dir, { recursive: true })
+    const error = await shell.openPath(dir)
+    if (error) throw new Error(error)
+  },
+
+  'app:openExternal': async (url) => {
+    if (!/^https:\/\//i.test(url)) throw new Error('Só links https são permitidos.')
+    await shell.openExternal(url)
+  },
+
+  'config:get': () => loadConfig(),
+  'config:set': (patch) => updateConfig(patch),
+
+  'java:list': () => listJavaRuntimes(),
+  'java:install': ({ major }) => {
+    if (!Number.isInteger(major) || major < 8 || major > 99) throw new Error('Versão de Java inválida.')
+    return runTask('java', (progress) => installJava(major, progress))
+  },
+
+  'versions:list': ({ includeBeta, refresh }) => listNeoForgeGroups(includeBeta, refresh),
+
+  'instances:list': () => listInstances(),
+  'instances:create': async ({ name, minecraft, neoforge }) => {
+    const inst = await createInstance({ name, minecraft, neoforge })
+    if (!getConfig().activeInstanceId) await updateConfig({ activeInstanceId: inst.id })
+    return inst
+  },
+  'instances:delete': async ({ id }) => {
+    if (isGameRunning()) throw new Error('Feche o jogo antes de remover instâncias.')
+    await deleteInstance(id)
+    if (getConfig().activeInstanceId === id) await updateConfig({ activeInstanceId: null })
+  },
+  'instances:install': async ({ id }) => {
+    const inst = await getInstance(id)
+    return runTask('version', (progress) => installInstance(inst, progress))
+  },
+
+  'skin:get': () => getSkin(),
+  'skin:import': () => importSkin(),
+  'skin:clear': () => clearSkin(),
+
+  'cape:get': () => getCape(),
+  'cape:import': () => importCape(),
+  'cape:clear': () => clearCape(),
+
+  'modpack:check': () => checkPack(),
+  'modpack:sync': () => {
+    if (isGameRunning()) throw new Error('Feche o jogo antes de atualizar o modpack.')
+    return syncPack()
+  },
+  'modpack:token': ({ token }) => setGithubToken(token),
+  'modpack:readLocal': ({ dir }) => readLocalManifest(dir),
+  'modpack:generate': (req) => generatePack(req),
+
+  'session:status': () => sessionStatus(),
+  'session:apply': () => applySession(),
+  'session:test': ({ address }) => testRemote(address),
+  'session:verify': async () => {
+    await applySession()
+    await registerPlayer(await readSkinPng(), await readCapePng())
+  },
+  'session:discover': ({ enabled }) => setDiscovery(enabled),
+
+  'game:launch': ({ instanceId, joinServer }) => launchGame(instanceId, joinServer),
+  'game:stop': () => stopGame(),
+  'game:state': () => gameState(),
+
+  'dedicated:create': (req) => createDedicatedServer(req),
+  'dialog:pickDir': async ({ title }) => {
+    const result = await dialog.showOpenDialog({ title: title ?? 'Escolher pasta', properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+  }
+}
+
+export function registerIpc(): void {
+  registerBusyCheck(isGameRunning)
+  for (const channel of Object.keys(handlers) as InvokeChannel[]) {
+    ipcMain.handle(channel, async (_event, req: unknown): Promise<IpcResult<unknown>> => {
+      try {
+        const handler = handlers[channel] as (req: unknown) => unknown
+        return { ok: true, data: await handler(req) }
+      } catch (err) {
+        return { ok: false, error: errorMessage(err) }
+      }
+    })
+  }
+}
