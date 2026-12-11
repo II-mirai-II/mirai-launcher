@@ -20,6 +20,8 @@ import { readCapePng, readSkinPng } from './skin'
 
 let current: ChildProcess | null = null
 let currentInstanceId: string | null = null
+/** Preparação em andamento (Java, sessão, argumentos): o processo do jogo ainda não existe. */
+let launching = false
 
 export function gameState(): GameState {
   return { running: current !== null, instanceId: currentInstanceId, pid: current?.pid ?? null }
@@ -49,7 +51,16 @@ function pipeLines(source: Readable | null, stream: 'stdout' | 'stderr'): void {
 
 export async function launchGame(instanceId: string, joinServer?: string): Promise<void> {
   if (current) throw new Error('O jogo já está em execução.')
+  if (launching) throw new Error('O jogo já está sendo aberto.')
+  launching = true
+  try {
+    await prepareAndSpawn(instanceId, joinServer)
+  } finally {
+    launching = false
+  }
+}
 
+async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise<void> {
   await runTask('launch', async (progress) => {
     const cfg = getConfig()
     const inst = await getInstance(instanceId)
@@ -85,8 +96,8 @@ export async function launchGame(instanceId: string, joinServer?: string): Promi
       version: resolved,
       gameProfile: { name: cfg.nickname, id: offlineUuid(cfg.nickname).replace(/-/g, '') },
       accessToken: player.accessToken,
-      launcherName: 'MiraiMineLauncher',
-      launcherBrand: 'MiraiMineLauncher',
+      launcherName: 'MiraiLauncher',
+      launcherBrand: 'MiraiLauncher',
       minMemory: Math.min(1024, maxMemory),
       maxMemory,
       ...(joinServer ? joinServerOptions(inst.minecraft, joinServer) : {}),

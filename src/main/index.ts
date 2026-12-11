@@ -4,6 +4,7 @@ import { loadConfig } from './config'
 import { registerIpc } from './ipc'
 import { stopGame } from './launch'
 import { shutdownSession } from './session'
+import { migrateLegacyDataDir } from './paths'
 import { setupTray, showWindow } from './tray'
 
 const isDev = !app.isPackaged && process.env['ELECTRON_RENDERER_URL'] !== undefined
@@ -25,7 +26,7 @@ function createWindow(): BrowserWindow {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    title: 'Mirai Mine Launcher',
+    title: 'Mirai Launcher',
     backgroundColor: '#0f1117',
     // Empacotado, a janela usa o ícone do .exe; em desenvolvimento aponta para o PNG.
     icon: app.isPackaged ? undefined : join(app.getAppPath(), 'build', 'icon.png'),
@@ -73,6 +74,7 @@ if (!gotLock) {
         callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [PROD_CSP] } })
       })
     }
+    await migrateLegacyDataDir()
     await loadConfig()
     registerIpc()
     setupTray(createWindow())

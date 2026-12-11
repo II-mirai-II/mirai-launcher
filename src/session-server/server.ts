@@ -139,7 +139,7 @@ function hostnameOf(hostHeader: string): string {
 export function createSessionServer(options: SessionServerOptions): SessionServer {
   const textures = new TextureStore(join(options.dataDir, 'textures'))
   const statePath = join(options.dataDir, 'state.json')
-  const serverName = options.serverName ?? 'Mirai Mine Session'
+  const serverName = options.serverName ?? 'Mirai Session'
   const version = options.version ?? '0.1.0'
 
   let keys: KeyPair | null = null

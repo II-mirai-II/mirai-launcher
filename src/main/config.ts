@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isValidNickname } from '@shared/nickname'
 import { applyPreset, PRESET } from '@shared/preset'
 import { DEFAULT_SESSION_PORT, type AppConfig, type ConfigPatch } from '@shared/types'
@@ -29,7 +29,9 @@ function defaultConfig(): AppConfig {
     },
     onboarded: false,
     joinOnPlay: true,
-    trayWhilePlaying: true
+    trayWhilePlaying: true,
+    miraiCape: true,
+    uiVolume: 0.3
   }
 }
 
@@ -51,10 +53,36 @@ export async function readJsonFile<T>(file: string): Promise<T | null> {
   }
 }
 
+/**
+ * Lê o config.json. Ausente -> null. Ilegível (JSON quebrado, por exemplo editado à mão) -> o arquivo
+ * é guardado ao lado como config.corrompido-<data>.json antes de voltar aos padrões, em vez de ser
+ * sobrescrito sem deixar rastro.
+ */
+async function readStoredConfig(file: string): Promise<Partial<AppConfig> | null> {
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+  try {
+    const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ''))
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed as Partial<AppConfig>
+  } catch {
+    // tratado abaixo
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const backup = join(dirname(file), `config.corrompido-${stamp}.json`)
+  await rename(file, backup).catch(() => undefined)
+  console.error(`config.json ilegível; guardado em ${backup} e recriado com os padrões.`)
+  return null
+}
+
 export async function loadConfig(): Promise<AppConfig> {
   if (cached) return cached
   const defaults = defaultConfig()
-  const stored = await readJsonFile<Partial<AppConfig>>(paths.config())
+  const stored = await readStoredConfig(paths.config())
   cached = applyPreset(
     {
       ...defaults,
@@ -100,6 +128,8 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.onboarded !== undefined) next.onboarded = Boolean(patch.onboarded)
   if (patch.joinOnPlay !== undefined) next.joinOnPlay = Boolean(patch.joinOnPlay)
   if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
+  if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
+  if (typeof patch.uiVolume === 'number' && Number.isFinite(patch.uiVolume)) next.uiVolume = Math.min(1, Math.max(0, patch.uiVolume))
 
   if (patch.modpack) {
     const { repo, ref } = patch.modpack

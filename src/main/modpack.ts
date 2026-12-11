@@ -2,13 +2,13 @@ import { safeStorage } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GenerateManifestRequest } from '@shared/ipc'
-import { PRESET } from '@shared/preset'
+import { isPresetModpack, PRESET } from '@shared/preset'
 import type { PackCheckResult, PackFile, PackManifest, PackState, PackSyncResult } from '@shared/types'
 import { getConfig, readJsonFile, updateConfig, writeJsonAtomic } from './config'
-import { downloadFile, fetchText } from './download'
+import { downloadFile, fetchText, USER_AGENT } from './download'
 import { runTask } from './events'
 import { createInstance, findInstance, isInstalled, saveInstance, slugify } from './instances'
-import { PACK_FILE_NAME, PackError, sha1Hex, validatePackManifest } from './modpack-core'
+import { PACK_FILE_NAME, PackError, resolveCommitSha, sha1Hex, validatePackManifest } from './modpack-core'
 import { generateManifest, syncPackFiles } from './modpack-sync'
 import { paths } from './paths'
 import { renameServerInFile } from './servers-dat'
@@ -67,6 +67,8 @@ async function headersFor(url: string): Promise<Record<string, string>> {
 
 /** Base dos arquivos do repositório. MIRAI_RAW_BASE_URL existe só para testes automatizados (servidor local). */
 const RAW_BASE_URL = process.env.MIRAI_RAW_BASE_URL ?? 'https://raw.githubusercontent.com'
+/** API do GitHub. Com MIRAI_RAW_BASE_URL (testes) e sem esta variável, a resolução de commit é pulada. */
+const API_BASE_URL = process.env.MIRAI_GITHUB_API_URL ?? (process.env.MIRAI_RAW_BASE_URL ? null : 'https://api.github.com')
 
 function repoRaw(repo: string, ref: string, path: string): string {
   const encoded = path.split('/').map(encodeURIComponent).join('/')
@@ -77,10 +79,22 @@ function packInstanceId(repo: string): string {
   return `pack-${slugify(repo.replace('/', '-'))}`
 }
 
-async function fetchRemoteManifest(): Promise<{ manifest: PackManifest; sha1: string; repo: string; ref: string }> {
+interface RemoteManifest {
+  manifest: PackManifest
+  sha1: string
+  repo: string
+  /** Branch/tag configurada (é o que fica registrado no estado). */
+  ref: string
+  /** De onde os arquivos são lidos: o SHA do commit, ou a própria branch se a API não respondeu. */
+  pin: string
+}
+
+async function fetchRemoteManifest(): Promise<RemoteManifest> {
   const { repo, ref } = getConfig().modpack
   if (!repo) throw new PackError('Informe o repositório do modpack (dono/repositorio) na aba Modpack.')
-  const url = repoRaw(repo, ref, PACK_FILE_NAME)
+  const api = API_BASE_URL
+  const pin = (api ? await resolveCommitSha(api, repo, ref, { 'User-Agent': USER_AGENT, ...(await headersFor(`${api}/`)) }) : null) ?? ref
+  const url = repoRaw(repo, pin, PACK_FILE_NAME)
   let text: string
   try {
     text = await fetchText(url, { headers: await headersFor(url) })
@@ -93,7 +107,7 @@ async function fetchRemoteManifest(): Promise<{ manifest: PackManifest; sha1: st
   } catch {
     throw new PackError(`${PACK_FILE_NAME} não é um JSON válido.`)
   }
-  return { manifest: validatePackManifest(raw), sha1: sha1Hex(text), repo, ref }
+  return { manifest: validatePackManifest(raw), sha1: sha1Hex(text), repo, ref, pin }
 }
 
 async function readState(instanceDir: string): Promise<PackState | null> {
@@ -131,7 +145,7 @@ export async function checkPack(): Promise<PackCheckResult> {
 export async function syncPack(): Promise<PackSyncResult> {
   return runTask('modpack', async (progress) => {
     progress('manifest', 'Lendo o manifesto do modpack...')
-    const { manifest, sha1, repo, ref } = await fetchRemoteManifest()
+    const { manifest, sha1, repo, ref, pin } = await fetchRemoteManifest()
     const id = packInstanceId(repo)
 
     let inst = await findInstance(id)
@@ -159,7 +173,7 @@ export async function syncPack(): Promise<PackSyncResult> {
       previous,
       onProgress: (done, total, file) => progress('files', `Baixando ${file}`, done, total),
       download: async (file: PackFile, dest) => {
-        const url = file.url ?? repoRaw(repo, ref, file.path)
+        const url = file.url ?? repoRaw(repo, pin, file.path)
         await downloadFile(url, dest, { sha1: file.sha1, size: file.size, headers: await headersFor(url) })
       }
     })
@@ -175,8 +189,8 @@ export async function syncPack(): Promise<PackSyncResult> {
     }
     await writeJsonAtomic(join(instanceDir, STATE_FILE), state)
     // O servers.dat não é sobrescrito (é do jogador); se o servidor do grupo mudou de nome, renomeia a entrada dele.
-    if (PRESET && PRESET.modpack.repo.toLowerCase() === repo.toLowerCase()) {
-      await renameServerInFile(join(instanceDir, 'servers.dat'), PRESET.serverAddress, PRESET.name)
+    if (PRESET?.serverAddress && isPresetModpack(PRESET, repo)) {
+      await renameServerInFile(join(instanceDir, 'servers.dat'), PRESET.serverAddress, manifest.name)
     }
     await updateConfig({ activeInstanceId: id })
 

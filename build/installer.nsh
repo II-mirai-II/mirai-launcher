@@ -4,6 +4,10 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     SetShellVarContext current
+    RMDir /r "$APPDATA\MiraiLauncher"
+    RMDir /r "$APPDATA\Mirai Launcher"
+    RMDir /r "$LOCALAPPDATA\mirai-launcher-updater"
+    ; Nome antigo ("Mirai Mine Launcher"), caso algo tenha sobrado.
     RMDir /r "$APPDATA\MiraiMineLauncher"
     RMDir /r "$APPDATA\Mirai Mine Launcher"
     RMDir /r "$LOCALAPPDATA\mirai-mine-launcher-updater"

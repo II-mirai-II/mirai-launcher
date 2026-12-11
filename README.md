@@ -1,4 +1,4 @@
-# Mirai Mine Launcher
+# Mirai Launcher
 
 Launcher independente para **testar mods NeoForge** em equipe. Instala o Java, o Minecraft e o NeoForge na combinação que você escolher, sincroniza um modpack a partir do GitHub e faz todos verem as skins uns dos outros em sessões de teste (LAN ou servidor dedicado).
 

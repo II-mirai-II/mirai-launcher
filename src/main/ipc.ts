@@ -14,6 +14,7 @@ import { gameState, isGameRunning, launchGame, stopGame } from './launch'
 import { checkPack, generatePack, readLocalManifest, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
 import { applySession, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
+import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
 
@@ -87,6 +88,7 @@ const handlers: Handlers = {
   'skin:get': () => getSkin(),
   'skin:import': () => importSkin(),
   'skin:clear': () => clearSkin(),
+  'skin:default': () => getDefaultSkins(),
 
   'cape:get': () => getCape(),
   'cape:import': () => importCape(),

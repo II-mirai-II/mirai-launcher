@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { applyPreset, type Preset } from '../src/shared/preset'
+import { applyPreset, isPresetModpack, type Preset } from '../src/shared/preset'
 import type { AppConfig } from '../src/shared/types'
 
 const preset: Preset = {
-  name: 'Grupo',
   modpack: { repo: 'dono/pack', ref: 'main' },
   sessionAddress: '100.64.0.1:25585',
   serverAddress: '100.64.0.1'
@@ -24,6 +23,8 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     onboarded: false,
     joinOnPlay: true,
     trayWhilePlaying: true,
+    miraiCape: true,
+    uiVolume: 0.3,
     ...overrides
   }
 }
@@ -47,6 +48,26 @@ describe('preset embutido', () => {
     expect(out.session.mode).toBe('host')
     expect(out.session.joinAddress).toBe('100.64.0.1:25585')
     expect(out.session.joinPassword).toBe('abc')
+  })
+
+  it('preset sem modpack: só a sessão do grupo, o modpack fica a cargo do jogador', () => {
+    const out = applyPreset(config(), { ...preset, modpack: null }, true)
+    expect(out.modpack).toEqual({ repo: '', ref: 'main' })
+    expect(out.session.mode).toBe('join')
+    expect(out.session.joinAddress).toBe('100.64.0.1:25585')
+  })
+
+  it('preset sem sessão não troca o modo nem o endereço', () => {
+    const out = applyPreset(config(), { ...preset, sessionAddress: null }, true)
+    expect(out.session.mode).toBe('solo')
+    expect(out.session.joinAddress).toBe('')
+  })
+
+  it('reconhece o modpack do preset sem diferenciar maiúsculas', () => {
+    expect(isPresetModpack(preset, 'Dono/Pack')).toBe(true)
+    expect(isPresetModpack(preset, 'outro/pack')).toBe(false)
+    expect(isPresetModpack({ ...preset, modpack: null }, 'dono/pack')).toBe(false)
+    expect(isPresetModpack(null, 'dono/pack')).toBe(false)
   })
 
   it('sem preset nada muda', () => {

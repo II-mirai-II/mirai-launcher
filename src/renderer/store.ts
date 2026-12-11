@@ -14,8 +14,9 @@ import type {
   SessionStatus,
   TaskKind
 } from '@shared/types'
+import { sfx } from './sound'
 
-export type Page = 'play' | 'versions' | 'modpack' | 'customize' | 'session' | 'settings' | 'credits'
+export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'session' | 'settings' | 'credits'
 
 export interface Toast {
   id: number
@@ -60,7 +61,7 @@ let initialized = false
 
 export const useStore = create<State>((set, get) => ({
   ready: false,
-  page: 'play',
+  page: 'home',
   appInfo: null,
   config: null,
   instances: [],
@@ -78,6 +79,8 @@ export const useStore = create<State>((set, get) => ({
   notify: (kind, message) => {
     const id = ++toastId
     set((s) => ({ toasts: [...s.toasts, { id, kind, message }] }))
+    if (kind === 'ok') sfx.success()
+    else if (kind === 'error') sfx.error()
     setTimeout(() => get().dismissToast(id), kind === 'error' ? 9000 : 4000)
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
@@ -102,7 +105,11 @@ export const useStore = create<State>((set, get) => ({
   },
 
   installPack: async () => {
-    const res = await attempt(() => window.mirai.invoke('modpack:sync'), 'Modpack sincronizado.')
+    const res = await attempt(() => window.mirai.invoke('modpack:sync'))
+    if (res) {
+      const parts = [`${res.downloaded} baixado(s)`, res.removed > 0 ? `${res.removed} removido(s)` : null].filter(Boolean)
+      get().notify('ok', `Modpack v${res.version} pronto: ${parts.join(', ')}.`)
+    }
     await Promise.all([get().refreshInstances(), get().refreshConfig()])
     await get().checkPackSilently()
     return res

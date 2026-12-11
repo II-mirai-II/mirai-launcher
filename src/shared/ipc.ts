@@ -17,7 +17,8 @@ import type {
   ProgressEvent,
   SessionStatus,
   SessionTestResult,
-  SkinInfo
+  SkinInfo,
+  DefaultSkins
 } from './types'
 
 /** Chamadas renderer -> main (ipcRenderer.invoke). */
@@ -45,6 +46,7 @@ export interface IpcInvokeMap {
   'skin:get': { req: void; res: SkinInfo }
   'skin:import': { req: void; res: SkinInfo | null }
   'skin:clear': { req: void; res: void }
+  'skin:default': { req: void; res: DefaultSkins }
 
   'cape:get': { req: void; res: SkinInfo }
   'cape:import': { req: void; res: SkinInfo | null }

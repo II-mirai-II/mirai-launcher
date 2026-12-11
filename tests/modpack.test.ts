@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { PackFile, PackManifest, PackState } from '../src/shared/types'
-import { isSafeRelativePath, PackError, resolveInside, sha1Hex, validatePackManifest } from '../src/main/modpack-core'
+import { isSafeRelativePath, PackError, resolveCommitSha, resolveInside, sha1Hex, validatePackManifest } from '../src/main/modpack-core'
 import { generateManifest, syncPackFiles } from '../src/main/modpack-sync'
 import { upsertJavaAgent, upsertProperties } from '../src/main/dedicated-core'
 
@@ -97,6 +97,16 @@ describe('syncPackFiles', () => {
     downloaded.length = 0
   })
   afterEach(() => rm(dir, { recursive: true, force: true }))
+
+
+  it('troca só de maiúsculas/minúsculas no nome não apaga o arquivo novo (Windows)', async () => {
+    contents.set('mods/Mod.jar', 'M1')
+    const first = await sync([file('mods/Mod.jar', 'M1')], null)
+    contents.set('mods/mod.jar', 'M2')
+    const out = await sync([file('mods/mod.jar', 'M2')], stateOf(first.managed))
+    expect(out.removed).toBe(0)
+    expect(await readFile(join(dir, 'mods/mod.jar'), 'utf8')).toBe('M2')
+  })
 
   it('instalação inicial baixa tudo e passa a gerenciar os arquivos', async () => {
     contents.set('mods/a.jar', 'A1')
@@ -227,5 +237,40 @@ describe('servidor dedicado: edição de arquivos', () => {
     const out = upsertJavaAgent(base, '-javaagent:authlib-injector.jar=http://novo:2')
     expect(out).toBe('# Xmx and Xms\n-Xmx4G\n-javaagent:authlib-injector.jar=http://novo:2\n')
     expect(upsertJavaAgent(out, '-javaagent:authlib-injector.jar=http://novo:2')).toBe(out)
+  })
+})
+
+describe('resolveCommitSha', () => {
+  const SHA = 'd8d13d1a817a412db06da2f0504e52e3237898c7'
+  const calls: { url: string; headers: Record<string, string> }[] = []
+  const fakeFetch = (status: number, body: string): typeof fetch =>
+    (async (url: string, init?: RequestInit) => {
+      calls.push({ url, headers: init?.headers as Record<string, string> })
+      return new Response(body, { status })
+    }) as typeof fetch
+
+  beforeEach(() => {
+    calls.length = 0
+  })
+
+  it('pede o SHA da branch à API do GitHub, repassando os cabeçalhos', async () => {
+    const sha = await resolveCommitSha('https://api.github.com', 'dono/pack', 'feature/x', { Authorization: 'token t' }, fakeFetch(200, `${SHA}\n`))
+    expect(sha).toBe(SHA)
+    expect(calls[0].url).toBe('https://api.github.com/repos/dono/pack/commits/feature%2Fx')
+    expect(calls[0].headers).toMatchObject({ Accept: 'application/vnd.github.sha', Authorization: 'token t' })
+  })
+
+  it('ref que já é um SHA não consulta a rede', async () => {
+    expect(await resolveCommitSha('https://api.github.com', 'dono/pack', SHA.toUpperCase(), {}, fakeFetch(500, ''))).toBe(SHA)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('devolve null se a API falha ou responde algo que não é SHA (quem chama usa a branch)', async () => {
+    expect(await resolveCommitSha('https://api.github.com', 'dono/pack', 'main', {}, fakeFetch(403, 'rate limit'))).toBeNull()
+    expect(await resolveCommitSha('https://api.github.com', 'dono/pack', 'main', {}, fakeFetch(200, '<html>'))).toBeNull()
+    const offline = (async () => {
+      throw new TypeError('fetch failed')
+    }) as typeof fetch
+    expect(await resolveCommitSha('https://api.github.com', 'dono/pack', 'main', {}, offline)).toBeNull()
   })
 })

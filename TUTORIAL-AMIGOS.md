@@ -13,7 +13,7 @@ Precisa de Windows 10 ou 11 (64 bits).
 
 ## 2. Launcher
 
-1. Instale o **Mirai Mine Launcher Setup 1.1.0.exe** que eu te mandei.
+1. Instale o **Mirai Launcher Setup 1.1.0.exe** que eu te mandei.
    Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
 2. Abra o launcher, escolha seu **nick** e clique em **Começar**.
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.

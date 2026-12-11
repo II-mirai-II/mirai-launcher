@@ -41,6 +41,10 @@ export interface AppConfig {
   joinOnPlay: boolean
   /** Com o jogo aberto, o launcher sai da barra de tarefas e fica só na bandeja do Windows. */
   trayWhilePlaying: boolean
+  /** Sem capa própria, usa a capa do Mirai (no jogo e na pré-visualização). */
+  miraiCape: boolean
+  /** Volume dos sons da interface, de 0 (mudo) a 1. */
+  uiVolume: number
 }
 
 export type ConfigPatch = Partial<Omit<AppConfig, 'session' | 'modpack'>> & {
@@ -182,6 +186,16 @@ export interface GameLogLine {
 export interface SkinInfo {
   /** PNG como data URL, ou null se nenhuma skin foi definida. */
   dataUrl: string | null
+  /** Modelo deduzido da própria skin (só em skins; null se não deu para deduzir). */
+  detectedModel?: SkinModel | null
+  /** Só em capas: arquivo escolhido pelo jogador ou a capa padrão do Mirai. */
+  source?: 'custom' | 'mirai' | null
+}
+
+/** Skins padrão do jogo (Steve e Alex) como data URL, ou null se não deu para obtê-las. */
+export interface DefaultSkins {
+  classic: string | null
+  slim: string | null
 }
 
 export interface DedicatedRequest {

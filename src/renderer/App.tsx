@@ -1,27 +1,18 @@
 import { useEffect, type ReactNode } from 'react'
-import { PRESET } from '@shared/preset'
-import logo from './assets/logo.png'
+import { Backdrop } from './components/Backdrop'
 import { Credits } from './pages/Credits'
 import { Customize } from './pages/Customize'
+import { Home } from './pages/Home'
 import { Modpack } from './pages/Modpack'
 import { Play } from './pages/Play'
 import { Session } from './pages/Session'
 import { Settings } from './pages/Settings'
 import { Versions } from './pages/Versions'
 import { Welcome } from './pages/Welcome'
+import { installUiSounds, setUiVolume, sfx } from './sound'
 import { useStore, type Page } from './store'
 
-const NAV: { id: Page; label: string; icon: string }[] = [
-  { id: 'play', label: 'Jogar', icon: '▶' },
-  { id: 'versions', label: 'Versões', icon: '◆' },
-  { id: 'modpack', label: 'Modpack', icon: '❖' },
-  { id: 'customize', label: 'Personalizar', icon: '☺' },
-  { id: 'session', label: 'Sessão', icon: '⇄' },
-  { id: 'settings', label: 'Configurações', icon: '⚙' },
-  { id: 'credits', label: 'Créditos', icon: 'ⓘ' }
-]
-
-const PAGES: Record<Page, () => ReactNode> = {
+const PAGES: Record<Exclude<Page, 'home'>, () => ReactNode> = {
   play: () => <Play />,
   versions: () => <Versions />,
   modpack: () => <Modpack />,
@@ -34,15 +25,16 @@ const PAGES: Record<Page, () => ReactNode> = {
 function Toasts() {
   const toasts = useStore((s) => s.toasts)
   const dismiss = useStore((s) => s.dismissToast)
-  const tones = { ok: 'border-ok/50', error: 'border-danger/60', info: 'border-accent/50' }
+  const tones = { ok: 'before:bg-ok', error: 'before:bg-danger', info: 'before:bg-accent' }
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-96 max-w-[90vw] flex-col gap-2">
+    <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex w-96 max-w-[90vw] flex-col gap-2">
       {toasts.map((t) => (
         <button
           key={t.id}
           type="button"
+          data-sfx="none"
           onClick={() => dismiss(t.id)}
-          className={`selectable pointer-events-auto rounded-lg border bg-panel2 px-4 py-3 text-left text-sm shadow-lg ${tones[t.kind]}`}
+          className={`selectable animate-toast pointer-events-auto relative overflow-hidden rounded-xl border border-line/80 bg-panel2/90 py-3 pr-4 pl-5 text-left text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.9)] backdrop-blur-md before:absolute before:inset-y-0 before:left-0 before:w-1 ${tones[t.kind]}`}
         >
           {t.message}
         </button>
@@ -55,55 +47,52 @@ export function App() {
   const ready = useStore((s) => s.ready)
   const page = useStore((s) => s.page)
   const setPage = useStore((s) => s.setPage)
-  const game = useStore((s) => s.game)
   const onboarded = useStore((s) => s.config?.onboarded ?? true)
+  const volume = useStore((s) => s.config?.uiVolume)
   const init = useStore((s) => s.init)
 
   useEffect(() => {
+    installUiSounds()
     void init()
   }, [init])
 
-  if (!ready) {
-    return <div className="flex h-full items-center justify-center text-muted">Carregando...</div>
-  }
+  useEffect(() => {
+    if (volume !== undefined) setUiVolume(volume)
+  }, [volume])
 
-  if (PRESET && !onboarded) {
+  // Esc volta ao menu, como no jogo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || useStore.getState().page === 'home') return
+      sfx.back()
+      setPage('home')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setPage])
+
+  if (!ready) {
     return (
-      <>
-        <Welcome preset={PRESET} />
-        <Toasts />
-      </>
+      <div className="flex h-full items-center justify-center text-muted">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+      </div>
     )
   }
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-line bg-panel">
-        <div className="flex items-center gap-3 px-5 pt-6 pb-5">
-          <img src={logo} alt="" className="h-9 w-9" draggable={false} />
-          <div className="bg-gradient-to-r from-accent to-teal bg-clip-text text-lg font-bold text-transparent">Mirai Mine</div>
+    <div className="relative h-full">
+      <Backdrop quiet={!onboarded ? false : page !== 'home'} />
+      {!onboarded ? (
+        <Welcome />
+      ) : page === 'home' ? (
+        <div key="home" className="animate-page h-full">
+          <Home />
         </div>
-        <nav className="flex-1 space-y-1 px-3">
-          {NAV.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPage(item.id)}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${page === item.id ? 'bg-accent/15 text-ink' : 'text-muted hover:bg-panel2 hover:text-ink'}`}
-            >
-              <span className="w-4 text-center text-accent">{item.icon}</span>
-              {item.label}
-              {item.id === 'play' && game.running && <span className="ml-auto h-2 w-2 rounded-full bg-ok" />}
-            </button>
-          ))}
-        </nav>
-        <div className="border-t border-line px-4 py-3 text-[11px] leading-snug text-muted">
-          Não é um produto oficial Minecraft. Não é afiliado à Mojang nem à Microsoft.
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto p-8">
-        <div className="mx-auto max-w-4xl">{PAGES[page]()}</div>
-      </main>
+      ) : (
+        <main key={page} className="animate-page h-full overflow-y-auto px-10 pt-7 pb-12">
+          <div className="mx-auto max-w-5xl">{PAGES[page]()}</div>
+        </main>
+      )}
       <Toasts />
     </div>
   )

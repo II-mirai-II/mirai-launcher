@@ -1,14 +1,20 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import type { ProgressEvent } from '@shared/types'
+import { useStore } from '../store'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const buttonStyles: Record<Variant, string> = {
-  primary: 'bg-accent text-white hover:bg-accent-strong disabled:bg-panel2 disabled:text-muted',
-  secondary: 'bg-panel2 text-ink border border-line hover:border-accent disabled:text-muted disabled:hover:border-line',
+  primary:
+    'bg-gradient-to-b from-accent to-accent-strong text-white shadow-[0_6px_20px_-8px_rgb(139_123_255/0.8)] hover:shadow-[0_10px_28px_-8px_rgb(139_123_255/0.95)] hover:brightness-110 disabled:from-panel2 disabled:to-panel2 disabled:text-muted disabled:shadow-none',
+  secondary: 'bg-panel2 text-ink border border-line hover:border-accent/70 hover:bg-[#232840] disabled:text-muted disabled:hover:border-line',
   danger: 'bg-transparent text-danger border border-danger/50 hover:bg-danger/10 disabled:text-muted disabled:border-line',
   ghost: 'bg-transparent text-muted hover:text-ink hover:bg-panel2 disabled:opacity-50'
 }
+
+/** Movimento comum a todos os botões: sobe um pouco no hover e afunda ao clicar. */
+const motion =
+  'transition-[transform,background-color,border-color,box-shadow,color,filter] duration-200 ease-[var(--ease-out-soft)] hover:-translate-y-px active:translate-y-0 active:scale-[0.97] active:duration-75 disabled:translate-y-0 disabled:scale-100'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
@@ -20,7 +26,7 @@ export function Button({ variant = 'secondary', busy, className = '', disabled, 
     <button
       type="button"
       disabled={disabled || busy}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${buttonStyles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed ${motion} ${buttonStyles[variant]} ${className}`}
       {...rest}
     >
       {busy && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
@@ -31,7 +37,7 @@ export function Button({ variant = 'secondary', busy, className = '', disabled, 
 
 export function Card({ title, subtitle, actions, children, className = '' }: { title?: string; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-line bg-panel p-5 ${className}`}>
+    <section className={`rounded-2xl border border-line/80 bg-panel/80 p-5 shadow-[0_10px_40px_-24px_rgb(0_0_0/0.9)] backdrop-blur-md ${className}`}>
       {(title || actions) && (
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
@@ -46,11 +52,32 @@ export function Card({ title, subtitle, actions, children, className = '' }: { t
   )
 }
 
-export function PageHeader({ title, description }: { title: string; description?: string }) {
+/** Botão de voltar ao menu inicial (Esc faz o mesmo). */
+export function BackButton() {
+  const setPage = useStore((s) => s.setPage)
   return (
-    <div className="mb-6">
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
+    <button
+      type="button"
+      data-sfx="back"
+      onClick={() => setPage('home')}
+      title="Voltar ao menu (Esc)"
+      className="group inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-panel/80 pr-4 pl-3 text-sm text-muted backdrop-blur-md transition-all duration-200 ease-[var(--ease-out-soft)] hover:-translate-x-0.5 hover:border-accent/60 hover:text-ink active:scale-95"
+    >
+      <span className="text-base transition-transform duration-200 group-hover:-translate-x-0.5">←</span>
+      Voltar
+    </button>
+  )
+}
+
+export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-7 flex items-start gap-5">
+      <BackButton />
+      <div className="min-w-0 flex-1 pt-0.5">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">{description}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 gap-2 pt-1">{actions}</div>}
     </div>
   )
 }
@@ -97,7 +124,7 @@ export function Banner({ tone = 'info', children, action }: { tone?: 'info' | 'w
     danger: 'border-danger/40 bg-danger/10'
   }
   return (
-    <div className={`mb-4 flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm ${tones[tone]}`}>
+    <div className={`animate-rise mb-4 flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-sm backdrop-blur-md ${tones[tone]}`}>
       <div>{children}</div>
       {action}
     </div>
@@ -107,7 +134,11 @@ export function Banner({ tone = 'info', children, action }: { tone?: 'info' | 'w
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
   return (
     <label className="flex cursor-pointer items-center gap-3 text-sm">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-accent" />
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span
+        aria-hidden
+        className="relative h-5 w-9 shrink-0 rounded-full bg-line transition-colors duration-200 peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-md after:transition-transform after:duration-300 after:ease-[var(--ease-spring)] peer-checked:after:translate-x-4"
+      />
       {label}
     </label>
   )

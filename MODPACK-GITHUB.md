@@ -1,6 +1,6 @@
 # Modpack pelo GitHub
 
-Guia para publicar um modpack num repositório do GitHub e fazer toda a equipe instalar e atualizar com um clique no Mirai Mine Launcher. Complementa o [README](README.md) e o guia de [servidor dedicado](SERVIDOR-DEDICADO.md).
+Guia para publicar um modpack num repositório do GitHub e fazer toda a equipe instalar e atualizar com um clique no Mirai Launcher. Complementa o [README](README.md) e o guia de [servidor dedicado](SERVIDOR-DEDICADO.md).
 
 > **Status:** o fluxo completo (gerar o manifesto, instalar, atualizar, remover, preservar mods e configs locais) foi testado de ponta a ponta contra um servidor HTTP local que imita o GitHub. **Não foi testado contra um repositório real do GitHub**, nem com repositório privado. Se algo divergir, ajuste e documente aqui.
 

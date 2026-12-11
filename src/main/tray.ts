@@ -32,7 +32,7 @@ function toTray(win: BrowserWindow): void {
     // Sem ícone não há bandeja: a janela continua visível (escondida, ficaria inacessível).
     if (!icon) return
     tray = new Tray(icon)
-    tray.setToolTip('Mirai Mine Launcher: jogo aberto')
+    tray.setToolTip('Mirai Launcher: jogo aberto')
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Abrir o launcher', click: () => showWindow(win) },

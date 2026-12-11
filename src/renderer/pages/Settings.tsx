@@ -1,7 +1,58 @@
 import { useState } from 'react'
+import { Icon } from '../components/Icon'
 import { Button, Card, Field, PageHeader, Toggle } from '../components/ui'
 import { JavaCard } from '../components/JavaCard'
+import { setUiVolume, sfx } from '../sound'
 import { attempt, useStore } from '../store'
+
+/** Volume dos toques da interface: muda ao vivo enquanto arrasta, grava e toca uma amostra ao soltar. */
+function SoundCard() {
+  const saved = useStore((s) => s.config?.uiVolume ?? 0.3)
+  const saveConfig = useStore((s) => s.saveConfig)
+  const [value, setValue] = useState(saved)
+  const commit = (v: number): void => {
+    setUiVolume(v)
+    sfx.open()
+    if (v !== saved) void saveConfig({ uiVolume: v })
+  }
+  const pct = Math.round(value * 100)
+  return (
+    <Card title="Sons da interface" subtitle="Toques suaves ao clicar e navegar pelo launcher.">
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          data-sfx="none"
+          onClick={() => {
+            const next = value > 0 ? 0 : 0.3
+            setValue(next)
+            commit(next)
+          }}
+          title={value > 0 ? 'Silenciar' : 'Ativar sons'}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 hover:-translate-y-px ${value > 0 ? 'border-accent/50 bg-accent/12 text-accent' : 'border-line bg-bg text-muted'}`}
+        >
+          <Icon name="volume" className={`h-5 w-5 ${value > 0 ? '' : 'opacity-50'}`} />
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={value}
+          aria-label="Volume dos sons da interface"
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            setValue(v)
+            setUiVolume(v)
+          }}
+          onMouseUp={() => commit(value)}
+          onKeyUp={() => commit(value)}
+          className="flex-1"
+        />
+        <span className="w-12 text-right text-sm tabular-nums text-muted">{pct === 0 ? 'Mudo' : `${pct}%`}</span>
+      </div>
+    </Card>
+  )
+}
 
 export function Settings() {
   const config = useStore((s) => s.config)!
@@ -12,7 +63,7 @@ export function Settings() {
 
   return (
     <div>
-      <PageHeader title="Configurações" />
+      <PageHeader title="Configurações" description="Memória do jogo, comportamento do launcher, sons e Java." />
       <div className="space-y-5">
         <Card title="Memória do jogo" subtitle="RAM máxima dedicada ao Minecraft. Modpacks grandes costumam pedir 6 GB ou mais.">
           <div className="mb-4">
@@ -48,6 +99,8 @@ export function Settings() {
           />
           <p className="mt-2 text-xs text-muted">Ele volta sozinho quando o jogo fecha. Para abrir antes, clique no ícone ao lado do relógio do Windows.</p>
         </Card>
+
+        <SoundCard />
 
         <Card title="Versões do NeoForge">
           <Toggle checked={config.showBetas} onChange={(v) => void saveConfig({ showBetas: v })} label="Mostrar versões beta nas listas" />

@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
-export const USER_AGENT = 'MiraiMineLauncher/0.1'
+export const USER_AGENT = 'MiraiLauncher'
 
 export class DownloadError extends Error {
   constructor(
@@ -24,7 +24,15 @@ export interface DownloadOptions {
   signal?: AbortSignal
   onProgress?: (received: number, total: number) => void
   retries?: number
+  /** Tempo máximo sem receber nenhum byte (conexão ou corpo) antes de desistir da tentativa. */
+  idleTimeoutMs?: number
 }
+
+/**
+ * Sem isso, uma conexão parada só cai pelo timeout padrão do undici (5 min por tentativa), e a
+ * instalação parece congelada. Com ele, a tentativa é abortada e refeita bem antes.
+ */
+export const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -46,48 +54,69 @@ function isRetryable(err: unknown): boolean {
 }
 
 async function attemptDownload(url: string, dest: string, opts: DownloadOptions): Promise<void> {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, ...opts.headers },
-    signal: opts.signal,
-    redirect: 'follow'
-  })
-  if (!res.ok || !res.body) {
-    const retryable = res.status === 429 || res.status >= 500
-    throw new DownloadError(`Falha ao baixar ${url} (HTTP ${res.status})`, retryable)
+  const idleMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
+  const idle = new AbortController()
+  let idleTimer = setTimeout(() => idle.abort(), idleMs)
+  const touch = (): void => {
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => idle.abort(), idleMs)
   }
-
-  const total = Number(res.headers.get('content-length')) || opts.size || 0
-  const sha256 = opts.sha256 ? createHash('sha256') : null
-  const sha1 = opts.sha1 ? createHash('sha1') : null
-  let received = 0
-
-  const meter = new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      received += chunk.length
-      sha256?.update(chunk)
-      sha1?.update(chunk)
-      opts.onProgress?.(received, total)
-      cb(null, chunk)
-    }
-  })
-
-  await mkdir(dirname(dest), { recursive: true })
+  const signal = opts.signal ? AbortSignal.any([opts.signal, idle.signal]) : idle.signal
   const part = `${dest}.part`
+
   try {
-    await pipeline(Readable.fromWeb(res.body as never), meter, createWriteStream(part))
-    if (sha256 && sha256.digest('hex') !== opts.sha256!.toLowerCase()) {
-      throw new DownloadError(`Checksum SHA-256 inválido para ${url}`, true)
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, ...opts.headers },
+      signal,
+      redirect: 'follow'
+    })
+    if (!res.ok || !res.body) {
+      const retryable = res.status === 429 || res.status >= 500
+      throw new DownloadError(`Falha ao baixar ${url} (HTTP ${res.status})`, retryable)
     }
-    if (sha1 && sha1.digest('hex') !== opts.sha1!.toLowerCase()) {
-      throw new DownloadError(`Checksum SHA-1 inválido para ${url}`, true)
+    touch()
+
+    const total = Number(res.headers.get('content-length')) || opts.size || 0
+    const sha256 = opts.sha256 ? createHash('sha256') : null
+    const sha1 = opts.sha1 ? createHash('sha1') : null
+    let received = 0
+
+    const meter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        touch()
+        received += chunk.length
+        sha256?.update(chunk)
+        sha1?.update(chunk)
+        opts.onProgress?.(received, total)
+        cb(null, chunk)
+      }
+    })
+
+    await mkdir(dirname(dest), { recursive: true })
+    try {
+      await pipeline(Readable.fromWeb(res.body as never), meter, createWriteStream(part), { signal })
+      if (sha256 && sha256.digest('hex') !== opts.sha256!.toLowerCase()) {
+        throw new DownloadError(`Checksum SHA-256 inválido para ${url}`, true)
+      }
+      if (sha1 && sha1.digest('hex') !== opts.sha1!.toLowerCase()) {
+        throw new DownloadError(`Checksum SHA-1 inválido para ${url}`, true)
+      }
+      if (opts.size && received !== opts.size) {
+        throw new DownloadError(`Tamanho inesperado para ${url} (${received} em vez de ${opts.size})`, true)
+      }
+      await rename(part, dest)
+    } catch (err) {
+      await rm(part, { force: true })
+      throw err
     }
-    if (opts.size && received !== opts.size) {
-      throw new DownloadError(`Tamanho inesperado para ${url} (${received} em vez de ${opts.size})`, true)
-    }
-    await rename(part, dest)
   } catch (err) {
-    await rm(part, { force: true })
+    // Aborto por inatividade (não pelo chamador): vira erro recuperável para o retry tentar de novo.
+    if (idle.signal.aborted && !opts.signal?.aborted) {
+      throw new DownloadError(`A conexão ficou parada por ${Math.round(idleMs / 1000)}s ao baixar ${url}`, true)
+    }
     throw err
+  } finally {
+    clearTimeout(idleTimer)
   }
 }
 

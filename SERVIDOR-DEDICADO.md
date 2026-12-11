@@ -1,6 +1,6 @@
 # Servidor dedicado com skins (Linux 24/7)
 
-Guia para montar uma máquina Linux sempre ligada como servidor de testes do Mirai Mine Launcher, para devs em cidades diferentes entrarem no mesmo mundo e verem as skins uns dos outros. Complementa o [README](README.md).
+Guia para montar uma máquina Linux sempre ligada como servidor de testes do Mirai Launcher, para devs em cidades diferentes entrarem no mesmo mundo e verem as skins uns dos outros. Complementa o [README](README.md).
 
 > **Status:** os componentes foram testados separadamente (servidor de sessão, authlib-injector no cliente, instalação do NeoForge). Este roteiro completo em Linux, com vários jogadores remotos, **ainda não foi testado de ponta a ponta**. Se algo divergir, ajuste e documente aqui.
 

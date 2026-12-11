@@ -3,7 +3,10 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { validateCapePng, validateSkinPng } from '@shared/png'
 import type { SkinInfo } from '@shared/types'
+import { getConfig } from './config'
+import { miraiCapePng } from './mirai-cape'
 import { paths } from './paths'
+import { detectSkinModel } from './skin-model'
 
 /** Skin e capa são PNGs guardados em disco e tratados do mesmo jeito; só mudam arquivo, validação e textos. */
 interface TextureKind {
@@ -53,7 +56,8 @@ async function importTexture(kind: TextureKind): Promise<SkinInfo | null> {
   kind.validate(png) // lança InvalidSkinError com mensagem em português
   await mkdir(dirname(kind.file()), { recursive: true })
   await writeFile(kind.file(), png)
-  return getTexture(kind)
+  const info = await getTexture(kind)
+  return kind === SKIN ? { ...info, detectedModel: detectSkinModel(png) } : info
 }
 
 /** Lê a skin atual do disco (ou null). */
@@ -62,8 +66,19 @@ export const getSkin = (): Promise<SkinInfo> => getTexture(SKIN)
 export const importSkin = (): Promise<SkinInfo | null> => importTexture(SKIN)
 export const clearSkin = (): Promise<void> => rm(SKIN.file(), { force: true })
 
-/** Lê a capa atual do disco (ou null). */
-export const readCapePng = (): Promise<Buffer | null> => readPng(CAPE)
-export const getCape = (): Promise<SkinInfo> => getTexture(CAPE)
-export const importCape = (): Promise<SkinInfo | null> => importTexture(CAPE)
+/** Capa que o jogador usa: a escolhida por ele; sem ela, a do Mirai (se ligada); senão nenhuma. */
+export async function readCapePng(): Promise<Buffer | null> {
+  return (await readPng(CAPE)) ?? (getConfig().miraiCape ? miraiCapePng() : null)
+}
+
+async function capeInfo(): Promise<SkinInfo> {
+  const custom = await readPng(CAPE)
+  const png = custom ?? (getConfig().miraiCape ? miraiCapePng() : null)
+  return { dataUrl: png ? `data:image/png;base64,${png.toString('base64')}` : null, source: custom ? 'custom' : png ? 'mirai' : null }
+}
+
+export const getCape = (): Promise<SkinInfo> => capeInfo()
+export async function importCape(): Promise<SkinInfo | null> {
+  return (await importTexture(CAPE)) ? capeInfo() : null
+}
 export const clearCape = (): Promise<void> => rm(CAPE.file(), { force: true })

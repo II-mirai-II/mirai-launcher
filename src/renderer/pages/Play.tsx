@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { PRESET } from '@shared/preset'
+import { isPresetModpack, PRESET } from '@shared/preset'
 import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress, Toggle } from '../components/ui'
 import { attempt, useStore } from '../store'
 
@@ -27,9 +27,9 @@ export function Play() {
     if (!active && instances.length > 0 && !game.running) void saveConfig({ activeInstanceId: instances[0].id })
   }, [active, instances, game.running, saveConfig])
 
-  // Com o modpack do preset, o botão Jogar instala/atualiza o pack quando preciso e já entra no servidor.
-  const preset = PRESET && config.modpack.repo === PRESET.modpack.repo ? PRESET : null
-  const onPack = preset !== null && (!active || active.origin === 'modpack')
+  // Com o modpack do grupo (preset), o botão Jogar instala/atualiza o pack quando preciso e já entra no servidor.
+  const groupPack = isPresetModpack(PRESET, config.modpack.repo) ? PRESET : null
+  const onPack = groupPack !== null && (!active || active.origin === 'modpack')
   const packAction: 'install' | 'update' | null = !onPack
     ? null
     : packCheck
@@ -41,7 +41,8 @@ export function Play() {
       : active
         ? null
         : 'install'
-  const joinServer = preset && onPack && config.joinOnPlay && config.session.mode === 'join' ? preset.serverAddress : undefined
+  const groupServer = onPack && config.session.mode === 'join' ? (groupPack?.serverAddress ?? null) : null
+  const joinServer = groupServer && config.joinOnPlay ? groupServer : undefined
 
   const launching = Boolean(tasks.launch && !tasks.launch.done)
   const installing = Boolean(tasks.version && !tasks.version.done)
@@ -74,13 +75,13 @@ export function Play() {
 
   return (
     <div>
-      <PageHeader title="Jogar" description="Escolha a instância e abra o Minecraft. Sua skin e a dos outros jogadores aparecem automaticamente." />
+      <PageHeader title="Jogar" description="Escolha a instância e abra o jogo. Sua skin e a dos outros jogadores aparecem automaticamente." />
 
       {java.length === 0 && !onPack && (
         <Banner
           tone="warn"
           action={
-            <Button variant="primary" onClick={() => setPage('versions')}>
+            <Button variant="primary" data-sfx="open" onClick={() => setPage('versions')}>
               Instalar Java
             </Button>
           }
@@ -92,7 +93,7 @@ export function Play() {
       {packCheck?.updateAvailable && !onPack && (
         <Banner
           action={
-            <Button variant="primary" onClick={() => setPage('modpack')}>
+            <Button variant="primary" data-sfx="open" onClick={() => setPage('modpack')}>
               Ver modpack
             </Button>
           }
@@ -101,21 +102,21 @@ export function Play() {
         </Banner>
       )}
 
-      <Card className="mb-5">
-        {instances.length === 0 && !preset ? (
+      <Card className="mb-5 p-6">
+        {instances.length === 0 && !groupPack ? (
           <div className="py-6 text-center">
             <p className="mb-4 text-muted">Você ainda não tem nenhuma instância.</p>
             <div className="flex justify-center gap-3">
-              <Button variant="primary" onClick={() => setPage('versions')}>
+              <Button variant="primary" data-sfx="open" onClick={() => setPage('versions')}>
                 Criar instância
               </Button>
-              <Button onClick={() => setPage('modpack')}>Usar um modpack</Button>
+              <Button data-sfx="open" onClick={() => setPage('modpack')}>Usar um modpack</Button>
             </div>
           </div>
         ) : (
           <div className="flex flex-wrap items-end justify-between gap-5">
             <div className="min-w-64 flex-1">
-              {active || !preset ? (
+              {active || !groupPack ? (
                 <>
                   <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Instância</span>
                   <Select value={config.activeInstanceId ?? ''} onChange={(e) => void saveConfig({ activeInstanceId: e.target.value || null })} disabled={game.running}>
@@ -130,7 +131,7 @@ export function Play() {
               ) : (
                 <>
                   <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Modpack</span>
-                  <p className="text-lg font-semibold">{preset.name}</p>
+                  <p className="text-lg font-semibold">{packCheck?.remote.name ?? 'Modpack do grupo'}</p>
                 </>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -148,28 +149,28 @@ export function Play() {
 
             <div className="flex gap-3">
               {runningThis ? (
-                <Button variant="danger" className="px-8 py-3 text-base" onClick={() => void window.mirai.invoke('game:stop')}>
+                <Button variant="danger" className="h-14 rounded-xl px-10 text-base" onClick={() => void window.mirai.invoke('game:stop')}>
                   Encerrar jogo
                 </Button>
               ) : packAction ? (
-                <Button variant="primary" className="px-8 py-3 text-base" onClick={play} busy={syncing || launching} disabled={game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={play} busy={syncing || launching} disabled={game.running || installing}>
                   {packAction === 'install' ? 'Instalar e jogar' : 'Atualizar e jogar'}
                 </Button>
               ) : active && !active.installed ? (
-                <Button variant="primary" className="px-8 py-3 text-base" onClick={install} busy={installing} disabled={java.length === 0}>
+                <Button variant="primary" className="h-14 rounded-xl px-10 text-base" onClick={install} busy={installing} disabled={java.length === 0}>
                   Instalar
                 </Button>
               ) : (
-                <Button variant="primary" className="px-10 py-3 text-base" onClick={play} busy={launching || syncing} disabled={!active || game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={play} busy={launching || syncing} disabled={!active || game.running || installing}>
                   Jogar
                 </Button>
               )}
             </div>
           </div>
         )}
-        {preset && onPack && config.session.mode === 'join' && (
+        {groupServer && (
           <div className="mt-4">
-            <Toggle checked={config.joinOnPlay} onChange={(v) => void saveConfig({ joinOnPlay: v })} label={`Entrar direto no servidor ${preset.name} ao abrir o jogo`} />
+            <Toggle checked={config.joinOnPlay} onChange={(v) => void saveConfig({ joinOnPlay: v })} label="Entrar direto no servidor do grupo ao abrir o jogo" />
           </div>
         )}
         <div className="mt-4 space-y-3 empty:hidden">
@@ -201,7 +202,7 @@ export function Play() {
           </>
         }
       >
-        <pre ref={logRef} onScroll={onScroll} className="selectable h-80 overflow-auto rounded-lg border border-line bg-bg p-3 font-mono text-xs leading-relaxed">
+        <pre ref={logRef} onScroll={onScroll} className="selectable h-72 overflow-auto rounded-xl border border-line bg-bg/80 p-3 font-mono text-xs leading-relaxed">
           {logs.length === 0 ? (
             <span className="text-muted">Nada por aqui ainda. Abra o jogo para ver a saída.</span>
           ) : (

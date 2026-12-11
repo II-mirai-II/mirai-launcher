@@ -34,7 +34,7 @@ Uso: node mirai-session-server.cjs --public-host <host-ou-ip> [opções]
   --public-port <n>   Porta pública, se houver redirecionamento (padrão = --port)
   --host <ip>         Interface de escuta (padrão 0.0.0.0)
   --password <s>      Senha exigida para registrar jogadores
-  --name <s>          Nome exibido (padrão "Mirai Mine Session")
+  --name <s>          Nome exibido (padrão "Mirai Session")
   --data <dir>        Pasta de dados (padrão ./mirai-session-data)
 `)
 }

@@ -51,7 +51,7 @@ async function startEmbedded(cfg: AppConfig): Promise<void> {
     port: host ? cfg.session.hostPort : 0,
     publicHost,
     password: host ? cfg.session.hostPassword || undefined : undefined,
-    serverName: host ? cfg.session.hostName : 'Mirai Mine (solo)',
+    serverName: host ? cfg.session.hostName : 'Mirai (solo)',
     log: (line) => emit('game:log', { stream: 'launcher', line: `[sessão] ${line}` })
   })
   try {
@@ -161,7 +161,7 @@ export async function registerPlayer(skinPng: Buffer | null, capePng: Buffer | n
       signal: AbortSignal.timeout(10_000)
     })
   } catch {
-    throw new Error(`Não foi possível conectar ao servidor de sessão em ${apiRoot}. Verifique o endereço, a rede e o firewall.`)
+    throw new Error(`Não foi possível conectar ao servidor de sessão em ${apiRoot}. Verifique o endereço, a rede (Tailscale, se for o caso) e o firewall. Para jogar sem ele, escolha o modo Solo na aba Sessão.`)
   }
   if (!res.ok) throw new Error(await readError(res))
   return (await res.json()) as PlayerSession

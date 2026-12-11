@@ -54,6 +54,20 @@ function mcSortKey(mc: string): string {
   return mc.startsWith('1.') ? mc.slice(2) : mc
 }
 
+/**
+ * Pasta (em minecraft/versions) criada pelo instalador para esta versão do NeoForge.
+ * O nome padrão é "neoforge-<versão>"; sem ele, aceita outro nome com "neoforge" desde que a versão
+ * apareça inteira. Uma busca por substring confundiria 21.1.8 com 21.1.80.
+ */
+export function findNeoForgeVersionDir(dirs: string[], version: string): string | null {
+  const exact = `neoforge-${version}`.toLowerCase()
+  const byName = dirs.find((d) => d.toLowerCase() === exact)
+  if (byName) return byName
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const whole = new RegExp(`(^|[^\\d.])${escaped}($|[^\\d.])`)
+  return dirs.find((d) => d.toLowerCase().includes('neoforge') && whole.test(d)) ?? null
+}
+
 export interface MinecraftNeoForgeGroup {
   minecraft: string
   /** Mais recente primeiro. */

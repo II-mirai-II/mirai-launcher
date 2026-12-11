@@ -1,8 +1,17 @@
-import { useEffect, useRef } from 'react'
-import { NameTagObject, SkinViewer, WalkingAnimation } from 'skinview3d'
+import { useEffect, useRef, useState } from 'react'
+import { IdleAnimation, SkinViewer, WalkingAnimation, type NameTagObject, type PlayerAnimation } from 'skinview3d'
+import { CanvasTexture, DirectionalLight, NearestFilter, Sprite, SpriteMaterial } from 'three'
 import type { SkinModel } from '@shared/types'
+import { useDefaultSkins } from './Appearance'
+import { drawPixelText, PIXEL_FONT_HEIGHT, pixelTextWidth } from './pixelFont'
 
-/** Skin genérica (estilo "Steve") usada quando o jogador ainda não escolheu uma. */
+/**
+ * Pré-visualização no estilo do inventário do jogo: pose parada, o jogador segue o mouse com o corpo
+ * e a cabeça, sombreamento por face (topo claro, laterais escuras) e o nome em letras de pixel.
+ * Arrastar gira 360°, dois cliques voltam à frente.
+ */
+
+/** Skin genérica de reserva, só para quando a padrão do jogo não pôde ser obtida (offline na 1ª vez). */
 function placeholderSkin(): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = 64
@@ -32,6 +41,36 @@ function placeholderSkin(): HTMLCanvasElement {
   return canvas
 }
 
+/**
+ * Etiqueta de nome como a do jogo: texto branco em letras de pixel sobre faixa preta a 25%, com
+ * 1 pixel de margem. Desenhada 1:1 e ampliada sem suavizar (NearestFilter).
+ */
+function pixelNameTag(text: string): Sprite {
+  const canvas = document.createElement('canvas')
+  canvas.width = pixelTextWidth(text) + 2
+  canvas.height = PIXEL_FONT_HEIGHT + 1
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  drawPixelText(ctx, text, 1, 1, '#ffffff')
+
+  const texture = new CanvasTexture(canvas)
+  texture.magFilter = NearestFilter
+  texture.minFilter = NearestFilter
+  const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false }))
+  // No jogo cada pixel da fonte mede 0,025 bloco, ou 0,4 "pixel de skin" (a cabeça tem 8).
+  sprite.scale.set(canvas.width * 0.4, canvas.height * 0.4, 1)
+  return sprite
+}
+
+type Pose = 'idle' | 'walk'
+const POSES: { id: Pose; label: string; make: () => PlayerAnimation }[] = [
+  { id: 'idle', label: 'Parado', make: () => new IdleAnimation() },
+  { id: 'walk', label: 'Andando', make: () => new WalkingAnimation() }
+]
+
+const DEG = Math.PI / 180
+
 interface Props {
   skin: string | null
   cape: string | null
@@ -41,23 +80,73 @@ interface Props {
   height?: number
 }
 
-const nameTag = (text: string): NameTagObject =>
-  new NameTagObject(text, { font: '600 40px "Segoe UI", system-ui, sans-serif', backgroundStyle: 'rgba(0,0,0,0.45)' })
-
 export function SkinPreview({ skin, cape, model, nickname, width = 280, height = 380 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewerRef = useRef<SkinViewer | null>(null)
+  const poseRef = useRef<Pose>('idle')
+  const [pose, setPose] = useState<Pose>('idle')
+  const [elytra, setElytra] = useState(false)
+  const defaults = useDefaultSkins()
+  // Sem skin própria: Steve ou Alex do jogo, conforme o modelo. Enquanto carrega, não troca nada.
+  const fallback = defaults ? ((model === 'slim' ? defaults.slim : defaults.classic) ?? 'placeholder') : null
+  const shownSkin = skin ?? fallback
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const viewer = new SkinViewer({ canvas, width, height, zoom: 0.85 })
-    viewer.animation = new WalkingAnimation()
-    viewer.autoRotate = true
-    viewer.autoRotateSpeed = 0.6
+    const viewer = new SkinViewer({ canvas, width, height, fov: 30, zoom: 0.72 })
+    viewer.animation = new IdleAnimation()
+    viewer.autoRotate = false
     viewer.controls.enableZoom = false
+    viewer.controls.enablePan = false
+    // Invisível até a primeira skin carregar (senão a capa aparece sozinha, flutuando).
+    viewer.playerObject.visible = false
+
+    // Iluminação de entidade do jogo: luz ambiente + uma luz direcional vinda de cima e da frente.
+    // Resultado aproximado por face: topo 100%, frente 80%, laterais 50-65%, costas e base 50%.
+    viewer.cameraLight.intensity = 0
+    viewer.globalLight.intensity = 0.5 * Math.PI
+    const sun = new DirectionalLight(0xffffff, 0.6 * Math.PI)
+    sun.position.set(0.3, 1, 0.6)
+    viewer.scene.add(sun)
     viewerRef.current = viewer
+
+    // Como no inventário: o corpo vira até ~30° e a cabeça até ~60° na direção do mouse.
+    const target = { yaw: 0, pitch: 0 }
+    const current = { yaw: 0, pitch: 0 }
+    const onMove = (e: MouseEvent): void => {
+      const rect = canvas.getBoundingClientRect()
+      const unit = rect.height / 6
+      const dx = (e.clientX - (rect.left + rect.width / 2)) / unit
+      const dy = (e.clientY - (rect.top + rect.height * 0.3)) / unit
+      target.yaw = Math.atan(dx)
+      target.pitch = Math.atan(dy)
+    }
+    window.addEventListener('mousemove', onMove)
+
+    let frame = 0
+    const tick = (): void => {
+      frame = requestAnimationFrame(tick)
+      // Só segue o mouse em pose parada e olhando de frente (de costas pareceria virar ao contrário).
+      const facing = Math.max(0, Math.cos(viewer.controls.getAzimuthalAngle()))
+      const follow = poseRef.current === 'idle' ? facing : 0
+      current.yaw += (target.yaw * follow - current.yaw) * 0.2
+      current.pitch += (target.pitch * follow - current.pitch) * 0.2
+      viewer.playerObject.rotation.y = current.yaw * 20 * DEG
+      if (poseRef.current === 'idle') {
+        viewer.playerObject.skin.head.rotation.y = current.yaw * 20 * DEG
+        viewer.playerObject.skin.head.rotation.x = current.pitch * 20 * DEG
+      }
+    }
+    tick()
+
+    const onDoubleClick = (): void => viewer.resetCameraPose()
+    canvas.addEventListener('dblclick', onDoubleClick)
+
     return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('mousemove', onMove)
+      canvas.removeEventListener('dblclick', onDoubleClick)
       viewer.dispose()
       viewerRef.current = null
     }
@@ -66,21 +155,57 @@ export function SkinPreview({ skin, cape, model, nickname, width = 280, height =
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
+    if (!shownSkin) return
     const options = { model: model === 'slim' ? ('slim' as const) : ('default' as const) }
-    if (skin) void Promise.resolve(viewer.loadSkin(skin, options))
-    else viewer.loadSkin(placeholderSkin(), options)
-  }, [skin, model, width, height])
+    const show = (): void => {
+      if (viewerRef.current === viewer) viewer.playerObject.visible = true
+    }
+    if (shownSkin === 'placeholder') {
+      viewer.loadSkin(placeholderSkin(), options)
+      show()
+    } else void Promise.resolve(viewer.loadSkin(shownSkin, options)).then(show)
+  }, [shownSkin, model, width, height])
 
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
-    if (cape) void Promise.resolve(viewer.loadCape(cape))
+    if (cape) void Promise.resolve(viewer.loadCape(cape, { backEquipment: elytra ? 'elytra' : 'cape' }))
     else viewer.loadCape(null)
-  }, [cape, width, height])
+  }, [cape, elytra, width, height])
 
   useEffect(() => {
-    if (viewerRef.current) viewerRef.current.nameTag = nameTag(nickname)
+    const viewer = viewerRef.current
+    if (!viewer) return
+    // A etiqueta é um Sprite próprio; o skinview3d aceita qualquer Object3D aqui.
+    viewer.nameTag = nickname ? (pixelNameTag(nickname) as unknown as NameTagObject) : null
   }, [nickname, width, height])
 
-  return <canvas ref={canvasRef} width={width} height={height} className="rounded-xl bg-bg" />
+  useEffect(() => {
+    poseRef.current = pose
+    const viewer = viewerRef.current
+    if (!viewer) return
+    viewer.animation = POSES.find((p) => p.id === pose)!.make()
+    viewer.playerObject.skin.head.rotation.set(0, 0, 0)
+  }, [pose, width, height])
+
+  const chip = (active: boolean): string =>
+    `rounded-full border px-3 py-1 text-xs transition-all duration-200 hover:-translate-y-px ${active ? 'border-accent bg-accent/15 text-ink' : 'border-line bg-bg/50 text-muted hover:border-muted hover:text-ink'}`
+
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <canvas ref={canvasRef} width={width} height={height} className="cursor-grab rounded-2xl bg-[radial-gradient(ellipse_at_50%_35%,#262b48_0%,#0e1016_75%)] active:cursor-grabbing" title="Arraste para girar · dois cliques para voltar à frente" />
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {POSES.map((p) => (
+          <button key={p.id} type="button" className={chip(pose === p.id)} onClick={() => setPose(p.id)}>
+            {p.label}
+          </button>
+        ))}
+        {cape && (
+          <button type="button" className={chip(elytra)} onClick={() => setElytra((v) => !v)} title="Mostrar a capa como élitro">
+            Élitro
+          </button>
+        )}
+      </div>
+    </div>
+  )
 }

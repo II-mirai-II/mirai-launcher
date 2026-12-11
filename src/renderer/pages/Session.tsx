@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { MinecraftNeoForgeGroup } from '@shared/neoforge'
-import { DEFAULT_SESSION_PORT, type DedicatedResult, type SessionMode, type SessionTestResult } from '@shared/types'
+import { DEFAULT_SESSION_PORT, type DedicatedResult, type SessionMode } from '@shared/types'
 import { Badge, Banner, Button, Card, Field, PageHeader, Select, TaskProgress, TextInput } from '../components/ui'
 import { attempt, useStore } from '../store'
 
 const MODES: { id: SessionMode; title: string; text: string }[] = [
-  { id: 'solo', title: 'Solo', text: 'Só você. Sua skin aparece no jogo, sem expor nada na rede.' },
+  { id: 'solo', title: 'Solo', text: 'Só você. Sua skin aparece no jogo, sem expor nada na rede. Nada a configurar.' },
   { id: 'host', title: 'Hospedar na LAN', text: 'Você abre o mundo para LAN e os outros jogadores entram vendo as skins de todos.' },
   { id: 'join', title: 'Entrar numa sessão', text: 'Use a sessão de outro jogador na LAN ou de um servidor dedicado.' }
 ]
@@ -25,8 +25,8 @@ export function Session() {
   const [hostPassword, setHostPassword] = useState(s.hostPassword)
   const [joinAddress, setJoinAddress] = useState(s.joinAddress)
   const [joinPassword, setJoinPassword] = useState(s.joinPassword)
-  const [test, setTest] = useState<SessionTestResult | null>(null)
-  const [applying, setApplying] = useState(false)
+  const [joinResult, setJoinResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     void refreshSession()
@@ -43,29 +43,64 @@ export function Session() {
 
   const setMode = (mode: SessionMode): void => void saveConfig({ session: { mode } })
 
-  const apply = async (): Promise<void> => {
-    setApplying(true)
-    const saved = await saveConfig({
-      session: { hostName, hostPort: Number(hostPort), hostPassword, joinAddress, joinPassword }
-    })
-    if (saved) {
+  const activateHost = async (): Promise<void> => {
+    setBusy(true)
+    if (await saveConfig({ session: { hostName, hostPort: Number(hostPort), hostPassword } })) {
       const res = await attempt(() => window.mirai.invoke('session:apply'))
       if (res) {
         useStore.setState({ session: res })
-        notify('ok', res.mode === 'join' ? 'Pronto para entrar na sessão.' : 'Sessão ativa.')
+        notify('ok', 'Sessão ativa. Os outros jogadores já podem te encontrar.')
       }
     }
-    setApplying(false)
+    setBusy(false)
   }
 
-  const runTest = async (): Promise<void> => {
-    setTest(null)
-    setTest(await window.mirai.invoke('session:test', { address: joinAddress }))
+  /** Salva, confere se o servidor responde e registra o jogador (valida senha e nick) num passo só. */
+  const connect = async (address = joinAddress, password = joinPassword): Promise<void> => {
+    setBusy(true)
+    setJoinResult(null)
+    try {
+      if (!(await saveConfig({ session: { joinAddress: address, joinPassword: password } }))) return
+      const info = await window.mirai.invoke('session:test', { address })
+      if (!info.ok) {
+        setJoinResult({ ok: false, text: info.error ?? 'Sem resposta.' })
+        return
+      }
+      if (info.passwordRequired && !password) {
+        setJoinResult({ ok: false, text: `${info.serverName ?? 'O servidor'} pede senha: preencha o campo Senha.` })
+        return
+      }
+      await window.mirai.invoke('session:verify')
+      setJoinResult({ ok: true, text: `Conectado a ${info.serverName ?? address}. Agora é só clicar em Jogar.` })
+      void refreshSession()
+    } catch (err) {
+      setJoinResult({ ok: false, text: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const connectToPeer = (address: string, passwordRequired: boolean): void => {
+    setJoinAddress(address)
+    setJoinResult(null)
+    if (!passwordRequired || joinPassword) void connect(address)
+    else setJoinResult({ ok: false, text: 'Este host pede senha: preencha o campo Senha e clique em Conectar.' })
+  }
+
+  const hostAddress = status?.running && status.mode === 'host' ? status.apiRoot?.replace('http://', '') : null
+  const copyHostAddress = async (): Promise<void> => {
+    if (!hostAddress) return
+    try {
+      await navigator.clipboard.writeText(hostAddress)
+      notify('ok', 'Endereço copiado.')
+    } catch {
+      notify('error', 'Não foi possível copiar.')
+    }
   }
 
   return (
     <div>
-      <PageHeader title="Sessão e skins" description="Para todos verem as skins uns dos outros, o jogo de todos precisa usar o mesmo servidor de sessão. O launcher cuida disso." />
+      <PageHeader title="Sessão e skins" description="Para todos verem as skins uns dos outros, todos precisam usar o mesmo servidor de sessão. Escolha como você vai jogar." />
 
       <div className="mb-5 grid gap-3 md:grid-cols-3">
         {MODES.map((m) => (
@@ -84,14 +119,8 @@ export function Session() {
 
       {game.running && <Banner tone="warn">O jogo está aberto. Feche-o para mudar a sessão.</Banner>}
 
-      {s.mode === 'solo' && (
-        <Card title="Modo solo" subtitle="O servidor de skins roda só neste computador, ao abrir o jogo.">
-          <p className="text-sm text-muted">Nada a configurar. Se quiser jogar com outras pessoas, escolha “Hospedar na LAN” ou “Entrar numa sessão”.</p>
-        </Card>
-      )}
-
       {s.mode === 'host' && (
-        <Card title="Hospedar na LAN" subtitle="Seus colegas na mesma rede encontram você automaticamente.">
+        <Card title="Hospedar na LAN">
           <div className="grid gap-4 md:grid-cols-3">
             <Field label="Nome da sessão">
               <TextInput value={hostName} maxLength={40} onChange={(e) => setHostName(e.target.value)} />
@@ -104,27 +133,33 @@ export function Session() {
             </Field>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button variant="primary" onClick={apply} busy={applying} disabled={game.running}>
-              Aplicar e ativar
+            <Button variant="primary" onClick={activateHost} busy={busy} disabled={game.running || !hostPort}>
+              {hostAddress ? 'Salvar' : 'Ativar sessão'}
             </Button>
-            {status?.running && status.mode === 'host' && <Badge tone="ok">Ativa em {status.apiRoot?.replace('http://', '')}</Badge>}
+            {hostAddress && (
+              <>
+                <Badge tone="ok">Ativa em {hostAddress}</Badge>
+                <Button variant="ghost" onClick={() => void copyHostAddress()}>
+                  Copiar endereço
+                </Button>
+              </>
+            )}
           </div>
           {status && status.lanAddresses.length === 0 && <p className="mt-3 text-xs text-warn">Nenhuma rede local detectada. Conecte-se a uma rede para os outros te encontrarem.</p>}
           <ol className="mt-5 list-decimal space-y-1 pl-5 text-xs text-muted">
-            <li>Ative a sessão e clique em Jogar.</li>
-            <li>No jogo, crie ou abra um mundo e use “Abrir para LAN”.</li>
-            <li>Seus colegas escolhem “Entrar numa sessão”, clicam em você na lista e abrem o jogo — o mundo aparece em Multijogador.</li>
+            <li>Ative a sessão e clique em Jogar. No jogo, abra um mundo e use “Abrir para LAN”.</li>
+            <li>Os outros escolhem “Entrar numa sessão” e clicam em você na lista (ou digitam o endereço acima).</li>
             <li>Na primeira vez, o Windows pede permissão no firewall: permita para redes privadas.</li>
           </ol>
         </Card>
       )}
 
       {s.mode === 'join' && (
-        <Card title="Entrar numa sessão" subtitle="Escolha um host encontrado na LAN ou digite o endereço de um servidor dedicado.">
+        <Card title="Entrar numa sessão">
           <div className="mb-4">
             <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Encontrados na LAN</span>
             {peers.length === 0 ? (
-              <p className="text-sm text-muted">Procurando... Peça para o host ativar “Hospedar na LAN”.</p>
+              <p className="text-sm text-muted">Procurando... Ninguém hospedando na sua rede agora.</p>
             ) : (
               <ul className="space-y-2">
                 {peers.map((p) => (
@@ -134,9 +169,15 @@ export function Session() {
                       <span className="ml-2 text-xs text-muted">
                         de {p.hostNick} · {p.address}:{p.port}
                       </span>
-                      {p.passwordRequired && <span className="ml-2"><Badge tone="warn">Senha</Badge></span>}
+                      {p.passwordRequired && (
+                        <span className="ml-2">
+                          <Badge tone="warn">Senha</Badge>
+                        </span>
+                      )}
                     </div>
-                    <Button onClick={() => { setJoinAddress(`${p.address}:${p.port}`); setTest(null) }}>Usar</Button>
+                    <Button onClick={() => connectToPeer(`${p.address}:${p.port}`, p.passwordRequired)} disabled={busy || game.running}>
+                      Conectar
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -144,8 +185,15 @@ export function Session() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-[1fr_220px]">
-            <Field label="Endereço do servidor de sessão" hint={`Formato host:porta. A porta padrão é ${DEFAULT_SESSION_PORT}.`}>
-              <TextInput value={joinAddress} onChange={(e) => { setJoinAddress(e.target.value); setTest(null) }} placeholder={`192.168.0.10:${DEFAULT_SESSION_PORT}`} />
+            <Field label="Endereço do servidor de sessão" hint={`host:porta (a porta padrão é ${DEFAULT_SESSION_PORT}). Serve para LAN, Tailscale ou servidor dedicado.`}>
+              <TextInput
+                value={joinAddress}
+                onChange={(e) => {
+                  setJoinAddress(e.target.value)
+                  setJoinResult(null)
+                }}
+                placeholder={`192.168.0.10:${DEFAULT_SESSION_PORT}`}
+              />
             </Field>
             <Field label="Senha (se houver)">
               <TextInput type="password" value={joinPassword} onChange={(e) => setJoinPassword(e.target.value)} autoComplete="off" />
@@ -153,17 +201,11 @@ export function Session() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button onClick={runTest} disabled={!joinAddress.trim()}>
-              Testar conexão
+            <Button variant="primary" onClick={() => void connect()} busy={busy} disabled={game.running || !joinAddress.trim()}>
+              Conectar
             </Button>
-            <Button variant="primary" onClick={apply} busy={applying} disabled={game.running || !joinAddress.trim()}>
-              Aplicar
-            </Button>
-            {test && (test.ok ? <Badge tone="ok">Conectado: {test.serverName}{test.passwordRequired ? ' (pede senha)' : ''}</Badge> : <Badge tone="danger">{test.error}</Badge>)}
+            {joinResult && <span className={`selectable text-sm ${joinResult.ok ? 'text-ok' : 'text-danger'}`}>{joinResult.text}</span>}
           </div>
-          <p className="mt-4 text-xs text-muted">
-            Depois de aplicar, clique em Jogar. Para entrar no mundo do host, abra Multijogador no jogo — ou, em servidor dedicado, adicione o endereço do servidor do Minecraft.
-          </p>
         </Card>
       )}
 
@@ -215,17 +257,15 @@ function DedicatedWizard() {
 
   return (
     <Card
-      title="Servidor dedicado"
-      subtitle="Monta um servidor NeoForge já integrado ao sistema de skins, para jogar com pessoas fora da sua rede."
+      title="Criar servidor dedicado (avançado)"
+      subtitle="Monta numa pasta um servidor NeoForge já integrado ao sistema de skins, para jogar com pessoas fora da sua rede."
       actions={
         <Button variant="ghost" onClick={() => setOpen((o) => !o)}>
           {open ? 'Ocultar' : 'Configurar'}
         </Button>
       }
     >
-      {!open ? (
-        <p className="text-sm text-muted">Use quando os jogadores estiverem em redes diferentes. O servidor de skins roda ao lado do servidor do Minecraft.</p>
-      ) : (
+      {open && (
         <>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2">

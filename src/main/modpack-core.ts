@@ -77,6 +77,39 @@ export function validatePackManifest(raw: unknown): PackManifest {
   }
 }
 
+const COMMIT_SHA_REGEX = /^[0-9a-f]{40}$/i
+
+export function isCommitSha(ref: string): boolean {
+  return COMMIT_SHA_REGEX.test(ref)
+}
+
+/**
+ * Resolve branch/tag para o SHA do commit atual pela API do GitHub. O raw.githubusercontent.com
+ * guarda cada URL de branch em cache por até 5 minutos: logo após um push, manifesto e arquivos
+ * podem vir de commits diferentes. Com o SHA, a sincronização inteira lê um único commit.
+ * Devolve null se não for possível (sem internet, limite da API etc.): quem chama usa a branch mesmo.
+ */
+export async function resolveCommitSha(
+  apiBase: string,
+  repo: string,
+  ref: string,
+  headers: Record<string, string>,
+  fetchImpl: typeof fetch = fetch
+): Promise<string | null> {
+  if (isCommitSha(ref)) return ref.toLowerCase()
+  try {
+    const res = await fetchImpl(`${apiBase}/repos/${repo}/commits/${encodeURIComponent(ref)}`, {
+      headers: { Accept: 'application/vnd.github.sha', ...headers },
+      signal: AbortSignal.timeout(10_000)
+    })
+    if (!res.ok) return null
+    const sha = (await res.text()).trim()
+    return isCommitSha(sha) ? sha.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
 export function sha1Hex(text: string | Buffer): string {
   return createHash('sha1').update(text).digest('hex')
 }
@@ -103,7 +136,9 @@ export interface SyncPlan {
  */
 export function planSync(manifest: PackManifest, state: PackState | null, local: Map<string, LocalFile>): SyncPlan {
   const plan: SyncPlan = { download: [], remove: [], kept: [] }
-  const inManifest = new Set(manifest.files.map((f) => f.path))
+  // O Windows não diferencia maiúsculas: se o manifesto só trocou "A.jar" por "a.jar", é o mesmo
+  // arquivo no disco, e apagar o caminho antigo apagaria o novo.
+  const inManifest = new Set(manifest.files.map((f) => f.path.toLowerCase()))
 
   for (const file of manifest.files) {
     const current = local.get(file.path)
@@ -119,7 +154,7 @@ export function planSync(manifest: PackManifest, state: PackState | null, local:
   }
 
   for (const [path, installedSha1] of Object.entries(state?.files ?? {})) {
-    if (inManifest.has(path)) continue
+    if (inManifest.has(path.toLowerCase())) continue
     const current = local.get(path)
     if (current?.exists && current.sha1 === installedSha1) plan.remove.push(path)
     else if (current?.exists) plan.kept.push(path)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareVersions, groupByMinecraft, parseNeoForgeVersion } from '@shared/neoforge'
+import { compareVersions, findNeoForgeVersionDir, groupByMinecraft, parseNeoForgeVersion } from '@shared/neoforge'
 import { isValidNickname } from '@shared/nickname'
 import { offlineUuid } from '@shared/uuid'
 
@@ -59,5 +59,25 @@ describe('offlineUuid / nickname', () => {
     expect(isValidNickname('ab')).toBe(false)
     expect(isValidNickname('nome com espaço')).toBe(false)
     expect(isValidNickname('a'.repeat(17))).toBe(false)
+  })
+})
+
+describe('findNeoForgeVersionDir', () => {
+  const dirs = ['1.21.1', 'neoforge-21.1.80', 'neoforge-21.1.8', 'neoforge-21.1.200-beta']
+
+  it('acha a pasta exata, sem confundir 21.1.8 com 21.1.80', () => {
+    expect(findNeoForgeVersionDir(dirs, '21.1.8')).toBe('neoforge-21.1.8')
+    expect(findNeoForgeVersionDir(dirs, '21.1.80')).toBe('neoforge-21.1.80')
+    expect(findNeoForgeVersionDir(dirs, '21.1.200-beta')).toBe('neoforge-21.1.200-beta')
+  })
+
+  it('não aceita uma versão que só existe como prefixo de outra', () => {
+    expect(findNeoForgeVersionDir(['neoforge-21.1.80'], '21.1.8')).toBeNull()
+    expect(findNeoForgeVersionDir(['neoforge-21.1.80'], '1.1.80')).toBeNull()
+  })
+
+  it('aceita nome diferente do padrão quando a versão aparece inteira', () => {
+    expect(findNeoForgeVersionDir(['1.21.1-NeoForge-21.1.80'], '21.1.80')).toBe('1.21.1-NeoForge-21.1.80')
+    expect(findNeoForgeVersionDir(['NeoForge-21.1.80'], '21.1.80')).toBe('NeoForge-21.1.80')
   })
 })

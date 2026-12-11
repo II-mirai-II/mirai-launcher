@@ -11,7 +11,7 @@ import {
   resolveLibraryInstallFiles,
   type InstallFile
 } from '@xmcl/installer'
-import { groupByMinecraft, type MinecraftNeoForgeGroup } from '@shared/neoforge'
+import { findNeoForgeVersionDir, groupByMinecraft, type MinecraftNeoForgeGroup } from '@shared/neoforge'
 import type { Instance } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { downloadFile, fetchJson, fetchText, hashFile } from './download'
@@ -146,8 +146,7 @@ export async function runNeoForgeInstaller(javaPath: string, installerJar: strin
 
 /** Encontra a pasta de versão criada pelo instalador do NeoForge. */
 async function findNeoForgeVersionId(mcDir: string, neoforge: string): Promise<string> {
-  const dirs = await readdir(join(mcDir, 'versions'))
-  const found = dirs.find((d) => d.toLowerCase().includes('neoforge') && d.includes(neoforge))
+  const found = findNeoForgeVersionDir(await readdir(join(mcDir, 'versions')), neoforge)
   if (!found) throw new Error(`O NeoForge ${neoforge} foi instalado, mas a pasta de versão não foi encontrada.`)
   return found
 }

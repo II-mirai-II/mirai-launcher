@@ -1,5 +1,7 @@
+# Mantido de propósito ao renomear para "Mirai Launcher": é por ele que o instalador reconhece a
+# instalação anterior e a atualiza no lugar, em vez de instalar uma segunda cópia ao lado.
 appId: br.mirai.minelauncher
-productName: Mirai Mine Launcher
+productName: Mirai Launcher
 directories:
   buildResources: build
   output: release
@@ -23,6 +25,6 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
-  shortcutName: Mirai Mine Launcher
+  shortcutName: Mirai Launcher
   # Desinstalação limpa (dados do usuário), preservando tudo nas atualizações.
   include: build/installer.nsh
