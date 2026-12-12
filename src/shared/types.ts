@@ -1,3 +1,5 @@
+import type { GraphicsChoice, GraphicsTier } from './graphics'
+
 export type SkinModel = 'classic' | 'slim'
 export type SessionMode = 'solo' | 'host' | 'join'
 
@@ -45,6 +47,8 @@ export interface AppConfig {
   miraiCape: boolean
   /** Volume dos sons da interface, de 0 (mudo) a 1. */
   uiVolume: number
+  /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, RAM e processador. */
+  graphicsTier: GraphicsChoice
 }
 
 export type ConfigPatch = Partial<Omit<AppConfig, 'session' | 'modpack'>> & {
@@ -92,6 +96,25 @@ export interface PackFile {
   overwrite?: boolean
 }
 
+/** Shader de uma faixa de PC. */
+export interface PackGraphicsTier {
+  /** Caminho no pack (shaderpacks/...zip). */
+  shader: string
+  /** Perfil do próprio shader (profile.<nome> no shaders.properties). */
+  profile: string
+  /** false = shader escolhido, mas desligado. */
+  enabled?: boolean
+  /** Distância de renderização na primeira instalação. */
+  renderDistance?: number
+}
+
+/** Padrões do lado do jogador: texture packs ligados e gráficos por faixa de PC. */
+export interface PackClientDefaults {
+  /** Caminhos (resourcepacks/...zip) ligados por padrão, na ordem (o último fica por cima). */
+  resourcePacks: string[]
+  graphics?: Record<GraphicsTier, PackGraphicsTier>
+}
+
 export interface PackManifest {
   formatVersion: 1
   name: string
@@ -99,6 +122,7 @@ export interface PackManifest {
   minecraft: string
   neoforge: string
   files: PackFile[]
+  client?: PackClientDefaults
 }
 
 /** Registro do que o launcher instalou na última sincronização. */
@@ -111,6 +135,8 @@ export interface PackState {
   /** path -> sha1 dos arquivos instalados pelo launcher. */
   files: Record<string, string>
   syncedAt: number
+  /** Padrões do jogador do manifesto sincronizado (aplicados ao abrir o jogo). */
+  client?: PackClientDefaults
 }
 
 export interface PackCheckResult {
@@ -222,6 +248,19 @@ export interface AppInfo {
   totalMemoryMb: number
   /** RAM que o modo automático dá ao jogo nesta máquina. */
   autoMemoryMb: number
+}
+
+/** Situação dos gráficos para a tela de configurações. */
+export interface GraphicsStatus {
+  hardware: { gpus: string[]; ramMb: number; threads: number; cpu: string } | null
+  detected: { tier: GraphicsTier; reasons: string[]; hybrid: boolean } | null
+  choice: GraphicsChoice
+  /** O pack ativo traz gráficos automáticos. */
+  packHasGraphics: boolean
+  /** O que cada faixa usa no pack ativo (nome do shader e perfil). */
+  tiers: Partial<Record<GraphicsTier, { shader: string; profile: string; enabled: boolean }>>
+  /** Última aplicação na instância do pack. */
+  applied: { tier: GraphicsTier; shader: string; profile: string; enabled: boolean; customized: boolean; pendingRestore: boolean; at: number } | null
 }
 
 export const DEFAULT_SESSION_PORT = 25585

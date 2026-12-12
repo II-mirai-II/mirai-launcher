@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { isGraphicsChoice } from '@shared/graphics'
 import { isValidNickname } from '@shared/nickname'
 import { applyPreset, PRESET } from '@shared/preset'
 import { DEFAULT_SESSION_PORT, type AppConfig, type ConfigPatch } from '@shared/types'
@@ -31,7 +32,8 @@ function defaultConfig(): AppConfig {
     joinOnPlay: true,
     trayWhilePlaying: true,
     miraiCape: true,
-    uiVolume: 0.3
+    uiVolume: 0.3,
+    graphicsTier: 'auto'
   }
 }
 
@@ -129,6 +131,7 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.joinOnPlay !== undefined) next.joinOnPlay = Boolean(patch.joinOnPlay)
   if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
   if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
+  if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
   if (typeof patch.uiVolume === 'number' && Number.isFinite(patch.uiVolume)) next.uiVolume = Math.min(1, Math.max(0, patch.uiVolume))
 
   if (patch.modpack) {

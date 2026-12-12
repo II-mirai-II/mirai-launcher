@@ -25,6 +25,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     trayWhilePlaying: true,
     miraiCape: true,
     uiVolume: 0.3,
+    graphicsTier: 'auto',
     ...overrides
   }
 }

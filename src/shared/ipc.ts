@@ -8,6 +8,7 @@ import type {
   DiscoveredHost,
   GameLogLine,
   GameState,
+  GraphicsStatus,
   Instance,
   InstanceView,
   JavaRuntimeInfo,
@@ -68,6 +69,11 @@ export interface IpcInvokeMap {
   'game:launch': { req: { instanceId: string; joinServer?: string }; res: void }
   'game:stop': { req: void; res: void }
   'game:state': { req: void; res: GameState }
+
+  /** Placa de vídeo detectada, faixa do PC e o que foi aplicado no pack ativo. */
+  'graphics:status': { req: void; res: GraphicsStatus }
+  /** Aplica o perfil recomendado de novo na próxima abertura, mesmo com ajustes feitos no jogo. */
+  'graphics:restore': { req: void; res: GraphicsStatus }
 
   'dedicated:create': { req: DedicatedRequest; res: DedicatedResult }
   'dialog:pickDir': { req: { title?: string }; res: string | null }

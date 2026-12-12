@@ -51,3 +51,46 @@ export function extractZip(zipPath: string, destDir: string, onProgress?: (done:
     })
   })
 }
+
+/** Lê uma entrada do zip para a memória (null se não existir). Para arquivos pequenos, como o shaders.properties. */
+export function readZipEntry(zipPath: string, entryName: string, maxBytes = 4 * 1024 * 1024): Promise<Buffer | null> {
+  return new Promise<Buffer | null>((resolvePromise, reject) => {
+    yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (openErr, zip) => {
+      if (openErr || !zip) {
+        reject(openErr ?? new Error('Não foi possível abrir o zip.'))
+        return
+      }
+      let found = false
+      zip.on('error', reject)
+      zip.on('end', () => {
+        if (!found) resolvePromise(null)
+      })
+      zip.on('entry', (entry: yauzl.Entry) => {
+        if (entry.fileName !== entryName) {
+          zip.readEntry()
+          return
+        }
+        found = true
+        if (entry.uncompressedSize > maxBytes) {
+          zip.close()
+          reject(new Error(`${entryName} é grande demais.`))
+          return
+        }
+        zip.openReadStream(entry, (streamErr, stream) => {
+          if (streamErr || !stream) {
+            reject(streamErr ?? new Error('Falha ao ler entrada do zip.'))
+            return
+          }
+          const chunks: Buffer[] = []
+          stream.on('data', (c: Buffer) => chunks.push(c))
+          stream.on('error', reject)
+          stream.on('end', () => {
+            zip.close()
+            resolvePromise(Buffer.concat(chunks))
+          })
+        })
+      })
+      zip.readEntry()
+    })
+  })
+}

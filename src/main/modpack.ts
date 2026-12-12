@@ -114,6 +114,9 @@ async function readState(instanceDir: string): Promise<PackState | null> {
   return readJsonFile<PackState>(join(instanceDir, STATE_FILE))
 }
 
+/** Estado da última sincronização de uma instância de modpack (null = não é de modpack). */
+export const readPackState = readState
+
 // ---------- API usada pelo IPC ----------
 
 export async function checkPack(): Promise<PackCheckResult> {
@@ -185,7 +188,8 @@ export async function syncPack(): Promise<PackSyncResult> {
       version: manifest.version,
       manifestSha1: sha1,
       files: outcome.managed,
-      syncedAt: Date.now()
+      syncedAt: Date.now(),
+      ...(manifest.client ? { client: manifest.client } : {})
     }
     await writeJsonAtomic(join(instanceDir, STATE_FILE), state)
     // O servers.dat não é sobrescrito (é do jogador); se o servidor do grupo mudou de nome, renomeia a entrada dele.

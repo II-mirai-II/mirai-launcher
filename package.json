@@ -1,7 +1,7 @@
 {
   "name": "mirai-launcher",
   "productName": "Mirai Launcher",
-  "version": "2.0.121226",
+  "version": "2.0.1212262",
   "description": "Launcher independente de Minecraft com NeoForge. Não é um produto oficial Minecraft/Mojang/Microsoft.",
   "private": true,
   "main": "./out/main/index.js",

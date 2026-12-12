@@ -4,19 +4,29 @@ import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc'
 import { autoMemoryMb } from '@shared/memory'
-import type { AppInfo } from '@shared/types'
+import type { AppInfo, PackState } from '@shared/types'
 import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
 import { createDedicatedServer } from './dedicated'
 import { errorMessage, runTask } from './events'
-import { createInstance, deleteInstance, getInstance, listInstances } from './instances'
+import { createInstance, deleteInstance, findInstance, getInstance, listInstances } from './instances'
 import { installJava, listJavaRuntimes } from './java'
 import { gameState, isGameRunning, launchGame, stopGame } from './launch'
-import { checkPack, generatePack, readLocalManifest, setGithubToken, syncPack } from './modpack'
+import { graphicsStatus, requestGraphicsRestore } from './graphics'
+import { checkPack, generatePack, readLocalManifest, readPackState, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
 import { applySession, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
 import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
+
+/** Instância de modpack ativa (é nela que os gráficos automáticos valem). */
+async function activePack(): Promise<{ dir: string | null; state: PackState | null }> {
+  const id = getConfig().activeInstanceId
+  const inst = id ? await findInstance(id) : null
+  if (!inst || inst.origin !== 'modpack') return { dir: null, state: null }
+  const dir = paths.instanceDir(inst.id)
+  return { dir, state: await readPackState(dir) }
+}
 
 type Handlers = { [K in InvokeChannel]: (req: InvokeReq<K>) => Promise<InvokeRes<K>> | InvokeRes<K> }
 
@@ -115,6 +125,16 @@ const handlers: Handlers = {
   'game:launch': ({ instanceId, joinServer }) => launchGame(instanceId, joinServer),
   'game:stop': () => stopGame(),
   'game:state': () => gameState(),
+
+  'graphics:status': async () => {
+    const { dir, state } = await activePack()
+    return graphicsStatus(getConfig().graphicsTier, dir, state)
+  },
+  'graphics:restore': async () => {
+    const { dir, state } = await activePack()
+    if (dir) await requestGraphicsRestore(dir)
+    return graphicsStatus(getConfig().graphicsTier, dir, state)
+  },
 
   'dedicated:create': (req) => createDedicatedServer(req),
   'dialog:pickDir': async ({ title }) => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
-import type { PackFile, PackManifest, PackState } from '@shared/types'
+import { GRAPHICS_TIERS, type GraphicsTier } from '@shared/graphics'
+import type { PackClientDefaults, PackFile, PackGraphicsTier, PackManifest, PackState } from '@shared/types'
 
 /** Funções puras do modpack: validação do manifesto, segurança de caminhos e plano de sincronização. */
 
@@ -67,14 +68,48 @@ export function validatePackManifest(raw: unknown): PackManifest {
     seen.add(key)
   }
 
+  const client = parseClient(m.client, files)
   return {
     formatVersion: 1,
     name: str(m.name, 'name'),
     version: str(m.version, 'version'),
     minecraft: str(m.minecraft, 'minecraft'),
     neoforge: str(m.neoforge, 'neoforge'),
-    files
+    files,
+    ...(client ? { client } : {})
   }
+}
+
+const PROFILE_REGEX = /^[\w.-]{1,64}$/
+
+/**
+ * Bloco "client" (texture packs ligados e gráficos por faixa de PC). É opcional e só aponta para
+ * arquivos do próprio manifesto: qualquer coisa fora disso é descartada sem derrubar o pack.
+ */
+function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const c = raw as Record<string, unknown>
+  const inPack = new Set(files.map((f) => f.path))
+  const fileIn = (v: unknown, folder: string): string | null =>
+    typeof v === 'string' && v.startsWith(`${folder}/`) && !v.slice(folder.length + 1).includes('/') && inPack.has(v) ? v : null
+
+  const resourcePacks = Array.isArray(c.resourcePacks) ? c.resourcePacks.map((p) => fileIn(p, 'resourcepacks')).filter((p): p is string => p !== null) : []
+  let graphics: Record<GraphicsTier, PackGraphicsTier> | undefined
+  if (typeof c.graphics === 'object' && c.graphics !== null) {
+    const g = c.graphics as Record<string, unknown>
+    const out: Partial<Record<GraphicsTier, PackGraphicsTier>> = {}
+    for (const tier of GRAPHICS_TIERS) {
+      const t = g[tier] as Record<string, unknown> | undefined
+      const shader = fileIn(t?.shader, 'shaderpacks')
+      if (!t || !shader || typeof t.profile !== 'string' || !PROFILE_REGEX.test(t.profile)) continue
+      const rd = typeof t.renderDistance === 'number' && Number.isInteger(t.renderDistance) && t.renderDistance >= 2 && t.renderDistance <= 32 ? t.renderDistance : undefined
+      out[tier] = { shader, profile: t.profile, ...(t.enabled === false ? { enabled: false } : {}), ...(rd ? { renderDistance: rd } : {}) }
+    }
+    // Faixa faltando deixaria um PC sem decisão: só vale com as quatro.
+    if (GRAPHICS_TIERS.every((t) => out[t])) graphics = out as Record<GraphicsTier, PackGraphicsTier>
+  }
+  if (!resourcePacks.length && !graphics) return undefined
+  return { resourcePacks, ...(graphics ? { graphics } : {}) }
 }
 
 const COMMIT_SHA_REGEX = /^[0-9a-f]{40}$/i
