@@ -47,6 +47,8 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 | **Ctrl+Z** / **Ctrl+Y** | Desfaz / refaz construção |
 | **Z** | Rolamento de esquiva |
 | **H** / **J** / **X** | Habilidade do capacete / do peitoral / das botas |
+| **P** | Portais: o que falta para liberar o Nether e o End |
+| **Shift** no ar, encostado numa parede | Agarra a parede; pule de novo para subir (dá para escalar paredes e cercas) |
 | **V** | Habilidade especial da arma na mão |
 | **Y** | Terminal sem fio do armazenamento |
 | **K** / **O** | Liga os shaders / escolhe o shader |
@@ -66,6 +68,8 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
   | Domingo | 14:00 até meia-noite |
 
   Ele avisa no chat 5 minutos antes de fechar.
+- **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou.
+- **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar os chefes do mundo normal (Wroughtnaut, Frostmaw, os golens dos templos...). Para o End, os do Nether e os chefes mais difíceis. Aperte **P** para ver a lista e o seu progresso.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
 - Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
 - Com o jogo aberto, o launcher some da barra de tarefas e fica no ícone ao lado do relógio do Windows. Ele volta sozinho quando o jogo fecha. Dá para desligar isso em **Configurações**.
