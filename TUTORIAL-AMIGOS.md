@@ -27,8 +27,9 @@ Não tem senha: o convite do Tailscale já é o seu acesso.
 
 No launcher, aba **Personalizar**:
 
-- **Skin:** arquivo PNG de 64×64.
-- **Capa:** arquivo PNG de 64×32.
+- **Galeria de skins** e **Galeria de capas:** escolha uma da comunidade do SkinMC sem sair do launcher. Dá para buscar pelo nome (ex.: "dragon"). Clique para ver no boneco e depois em **Usar**.
+- **Arquivo seu:** clique em *Escolher arquivo...* ou arraste o PNG para o card. Skin: PNG de 64×64. Capa: PNG de 64×32.
+- **Usadas recentemente:** as últimas que você usou ficam ali embaixo para voltar com um clique.
 
 Elas aparecem para todos na próxima vez que você abrir o jogo.
 

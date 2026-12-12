@@ -239,6 +239,54 @@ export interface DedicatedResult {
   sessionCommand: string
 }
 
+/** Skin ou capa: as duas passam pelos mesmos caminhos (galeria, prévia, histórico). */
+export type TextureKind = 'skin' | 'cape'
+
+/** Página da galeria do SkinMC: lista em uma ordem, ou busca por título (search). */
+export interface GalleryQuery {
+  kind: TextureKind
+  /** skin: trending | best | newest | favorites; capa: trending | downloads | newest. */
+  sort?: string
+  search?: string
+  page?: number
+}
+
+export interface GalleryItem {
+  id: string
+  title: string
+  /** Miniatura (imagem renderizada pelo SkinMC). */
+  thumb: string
+  /** Página do item no SkinMC (crédito ao autor). */
+  page: string
+}
+
+export interface GalleryPage {
+  items: GalleryItem[]
+  hasMore: boolean
+}
+
+/** Textura baixada ou lida, ainda não aplicada: o jogador vê no boneco e decide (Usar / Descartar). */
+export interface TexturePreview {
+  token: string
+  kind: TextureKind
+  dataUrl: string
+  /** Só em skins. */
+  detectedModel?: SkinModel | null
+  title?: string
+  page?: string
+}
+
+/** Skin ou capa usada antes, para voltar com um clique. */
+export interface HistoryItem {
+  /** sha1 do PNG. */
+  id: string
+  kind: TextureKind
+  dataUrl: string
+  title?: string
+  page?: string
+  addedAt: number
+}
+
 /** Atualização automática do launcher (src/main/updater.ts). */
 export interface UpdateState {
   /**

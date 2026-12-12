@@ -20,6 +20,11 @@ import type {
   SessionTestResult,
   SkinInfo,
   DefaultSkins,
+  GalleryPage,
+  GalleryQuery,
+  HistoryItem,
+  TextureKind,
+  TexturePreview,
   UpdateState
 } from './types'
 
@@ -58,6 +63,21 @@ export interface IpcInvokeMap {
   'cape:get': { req: void; res: SkinInfo }
   'cape:import': { req: void; res: SkinInfo | null }
   'cape:clear': { req: void; res: void }
+
+  /** Galeria do SkinMC (lista ou busca por título). */
+  'gallery:list': { req: GalleryQuery; res: GalleryPage }
+  /** Baixa a skin/capa da galeria e devolve a prévia (ainda não aplicada). */
+  'texture:fetch': { req: { kind: TextureKind; id: string; title?: string }; res: TexturePreview }
+  /** PNG arrastado para a tela (base64). */
+  'texture:fromBytes': { req: { kind: TextureKind; base64: string; name?: string }; res: TexturePreview }
+  /** Seletor de arquivo do sistema. null = cancelado. */
+  'texture:fromFile': { req: { kind: TextureKind }; res: TexturePreview | null }
+  /** Aplica a prévia: grava como skin/capa atual e guarda no histórico. */
+  'texture:apply': { req: { token: string }; res: SkinInfo }
+  'texture:discard': { req: { token: string }; res: void }
+  'history:list': { req: { kind: TextureKind }; res: HistoryItem[] }
+  'history:preview': { req: { kind: TextureKind; id: string }; res: TexturePreview }
+  'history:delete': { req: { kind: TextureKind; id: string }; res: HistoryItem[] }
 
   'modpack:check': { req: void; res: PackCheckResult }
   'modpack:sync': { req: void; res: PackSyncResult }

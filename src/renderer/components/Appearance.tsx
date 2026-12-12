@@ -119,6 +119,11 @@ export function useTextures(onSkinModelDetected?: (model: SkinModel | null | und
         notify('ok', 'Capa atualizada.')
       }
     },
+    /** Depois de aplicar uma prévia (texture:apply): atualiza o estado sem reler do disco. */
+    applied: (kind: 'skin' | 'cape', info: SkinInfo): void => {
+      if (kind === 'skin') setSkin(info.dataUrl)
+      else setCape(info)
+    },
     /** Usa a capa do Mirai ou nenhuma (descarta o arquivo próprio, se houver). */
     useBuiltInCape: async (choice: 'mirai' | 'none'): Promise<void> => {
       await attempt(() => window.mirai.invoke('cape:clear'))

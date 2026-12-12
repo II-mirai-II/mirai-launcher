@@ -4,6 +4,9 @@
  *
  *   BUILD_SMOKE=1 npx electron-vite build
  *   SMOKE_DIR=<dados> SHOTS_DIR=<saida> electron out/main/ui-smoke.js
+ *
+ * Opcionais: SMOKE_GALLERY=1 percorre a galeria do SkinMC (usa a internet); SMOKE_PERF=1 mede os
+ * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log.
  */
 import { app, BrowserWindow } from 'electron'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -19,6 +22,138 @@ app.setPath('appData', dir)
 const logFile = join(shots, 'ui-smoke.log')
 const say = (msg: string): void => appendFileSync(logFile, `${msg}\n`)
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/** Espera uma expressão do renderer ficar verdadeira (falha depois de `ms`). */
+async function waitFor(win: BrowserWindow, expr: string, what: string, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await win.webContents.executeJavaScript(`Boolean(${expr})`)) return
+    await wait(250)
+  }
+  throw new Error(`tempo esgotado esperando: ${what}`)
+}
+
+/**
+ * Galeria do SkinMC (SMOKE_GALLERY=1, usa a internet): lista, busca por título, prévia, Usar e
+ * histórico, para skin e capa.
+ */
+async function galleryFlow(win: BrowserWindow, clickButton: (label: string) => Promise<unknown>): Promise<void> {
+  const shot = async (name: string): Promise<void> => {
+    await wait(600)
+    writeFileSync(join(shots!, `4${name}.png`), (await win.webContents.capturePage()).toPNG())
+    say(`ok: ${name}`)
+  }
+  const thumbs = `document.querySelectorAll('[data-gallery-item] img').length`
+  const hasButton = (label: string): string => `[...document.querySelectorAll('button')].some((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`
+
+  await clickButton('Galeria de skins')
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas de skins')
+  await waitFor(win, `[...document.querySelectorAll('[data-gallery-item] img')].slice(0, 6).every((i) => i.complete && i.naturalWidth > 0)`, 'imagens das miniaturas', 30_000)
+  await shot('c-Galeria-skins')
+
+  await win.webContents.executeJavaScript(`
+    (() => {
+      const input = document.querySelector('input[placeholder^="Buscar"]')
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      set.call(input, 'dragon')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.form.requestSubmit()
+    })()
+  `)
+  await wait(500)
+  await waitFor(win, `${thumbs} >= 5 && !document.querySelector('.animate-pulse')`, 'resultado da busca')
+  const titles = await win.webContents.executeJavaScript(`[...document.querySelectorAll('[data-gallery-item] span')].map((s) => s.textContent).slice(0, 6).join(' | ')`)
+  say(`busca "dragon": ${titles}`)
+  await shot('d-Galeria-busca')
+
+  // Primeira skin que deixa baixar (algumas da busca são trancadas pelo autor).
+  for (let i = 0; i < 6; i++) {
+    await win.webContents.executeJavaScript(`document.querySelectorAll('[data-gallery-item]')[${i}].click()`)
+    try {
+      await waitFor(win, hasButton('Usar esta skin'), 'prévia da skin', 15_000)
+      break
+    } catch {
+      say(`item ${i} sem prévia (download trancado?)`)
+    }
+  }
+  await shot('e-Previa-skin')
+  await clickButton('Usar esta skin')
+  await waitFor(win, `!(${hasButton('Usar esta skin')})`, 'aplicar skin')
+  await clickButton('Fechar galeria')
+  await waitFor(win, `document.body.textContent.includes('Usadas recentemente')`, 'histórico de skins')
+  await shot('f-Historico-skin')
+
+  await clickButton('Galeria de capas')
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas de capas')
+  await shot('g-Galeria-capas')
+  await win.webContents.executeJavaScript(`document.querySelectorAll('[data-gallery-item]')[0].click()`)
+  await waitFor(win, hasButton('Usar esta capa'), 'prévia da capa')
+  await shot('h-Previa-capa')
+  await clickButton('Usar esta capa')
+  await waitFor(win, `!(${hasButton('Usar esta capa')})`, 'aplicar capa')
+  await clickButton('Fechar galeria')
+  await win.webContents.executeJavaScript(`[...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY)).forEach((e) => e.scrollTo(0, e.scrollHeight))`)
+  await shot('i-Historico-capa')
+
+  // Uma do histórico volta para a prévia.
+  await win.webContents.executeJavaScript(`document.querySelector('button[title^="Skin anterior"], button[title*="·"]').click()`)
+  await waitFor(win, `${hasButton('Usar esta')}`, 'prévia do histórico')
+  await clickButton('Descartar')
+  say('ok: galeria completa')
+}
+
+/**
+ * Mede os quadros da aba Personalizar (SMOKE_PERF=1) com o mouse se mexendo, ligando e desligando
+ * cada suspeito de custo: desfoque dos cards, fundo animado e o boneco 3D.
+ */
+async function perfProbe(win: BrowserWindow): Promise<void> {
+  const measure = (setup: string, undo: string): Promise<string> =>
+    win.webContents.executeJavaScript(`
+      new Promise((resolve) => {
+        ${setup}
+        const times = []
+        let last = performance.now()
+        let x = 0
+        const start = last
+        const step = (t) => {
+          times.push(t - last)
+          last = t
+          x = (x + 9) % 900
+          window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + x, clientY: 200 + (x % 200) }))
+          if (t - start < 4000) requestAnimationFrame(step)
+          else {
+            ${undo}
+            times.shift()
+            const sorted = [...times].sort((a, b) => a - b)
+            const avg = times.reduce((a, b) => a + b, 0) / times.length
+            const p95 = sorted[Math.floor(sorted.length * 0.95)]
+            const long = times.filter((d) => d > 25).length
+            resolve(\`fps=\${(1000 / avg).toFixed(1)} p95=\${p95.toFixed(1)}ms >25ms=\${long}/\${times.length}\`)
+          }
+        }
+        requestAnimationFrame(() => requestAnimationFrame((t) => { last = t; requestAnimationFrame(step) }))
+      })
+    `)
+  const style = (css: string): string => `const st = document.createElement('style'); st.id = 'perf'; st.textContent = ${JSON.stringify(css)}; document.head.appendChild(st)`
+  const unstyle = `document.getElementById('perf').remove()`
+  const cases: [string, string, string][] = [
+    ['base', '', ''],
+    ['sem backdrop-filter', style('* { backdrop-filter: none !important }'), unstyle],
+    ['fundo parado', style('.backdrop-blob, .backdrop-block { animation: none !important }'), unstyle],
+    ['sem fundo', style('.backdrop-blob, .backdrop-block { display: none !important }'), unstyle],
+    ['sem filtro e fundo parado', style('* { backdrop-filter: none !important } .backdrop-blob, .backdrop-block { animation: none !important }'), unstyle],
+    ['sem boneco', style('canvas[title^="Arraste"] { visibility: hidden !important }'), unstyle],
+    ['base de novo', '', '']
+  ]
+  const gl = await win.webContents.executeJavaScript(`(() => {
+    const c = document.createElement('canvas').getContext('webgl2')
+    const ext = c && c.getExtension('WEBGL_debug_renderer_info')
+    return [ext ? c.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'sem webgl2', 'dpr=' + devicePixelRatio, 'tela=' + screen.width + 'x' + screen.height, 'janela=' + innerWidth + 'x' + innerHeight].join(' | ')
+  })()`)
+  say(`gpu: ${gl}`)
+  say(`gpu status: ${JSON.stringify(app.getGPUFeatureStatus())}`)
+  for (const [name, setup, undo] of cases) say(`perf ${name}: ${await measure(setup, undo)}`)
+}
 
 const PAGES = ['Jogar', 'Versões', 'Modpack', 'Personalizar', 'Sessão', 'Configurações', 'Créditos']
 
@@ -103,6 +238,8 @@ void app.whenReady().then(async () => {
         await wait(1500)
         writeFileSync(join(shots, `${PAGES.indexOf(label) + 1}b-Personalizar-mouse.png`), (await win.webContents.capturePage()).toPNG())
         say('ok: Personalizar (mouse)')
+        if (process.env.SMOKE_GALLERY === '1') await galleryFlow(win, clickButton)
+        if (process.env.SMOKE_PERF === '1') await perfProbe(win)
       }
     }
     say('UI SMOKE OK')

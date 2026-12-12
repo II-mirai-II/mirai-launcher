@@ -14,7 +14,8 @@ const PROD_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Miniaturas da galeria de skins e capas (src/main/skinmc.ts).
+  "img-src 'self' data: blob: https://skinmc.net",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'"

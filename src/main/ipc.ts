@@ -19,6 +19,7 @@ import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
 import { installDownloaded, skipStartupInstall, waitStartupCheck } from './updater'
+import { applyPreview, deleteFromHistory, discardPreview, fetchTexture, listGallery, listHistory, previewFromBytes, previewFromFile, previewFromHistory } from './textures'
 
 /** Instância de modpack ativa (é nela que os gráficos automáticos valem). */
 async function activePack(): Promise<{ dir: string | null; state: PackState | null }> {
@@ -108,6 +109,16 @@ const handlers: Handlers = {
   'cape:get': () => getCape(),
   'cape:import': () => importCape(),
   'cape:clear': () => clearCape(),
+
+  'gallery:list': (q) => listGallery(q),
+  'texture:fetch': ({ kind, id, title }) => fetchTexture(kind, id, title),
+  'texture:fromBytes': ({ kind, base64, name }) => previewFromBytes(kind, base64, name),
+  'texture:fromFile': ({ kind }) => previewFromFile(kind),
+  'texture:apply': ({ token }) => applyPreview(token),
+  'texture:discard': ({ token }) => discardPreview(token),
+  'history:list': ({ kind }) => listHistory(kind),
+  'history:preview': ({ kind, id }) => previewFromHistory(kind, id),
+  'history:delete': ({ kind, id }) => deleteFromHistory(kind, id),
 
   'modpack:check': () => checkPack(),
   'modpack:sync': () => {

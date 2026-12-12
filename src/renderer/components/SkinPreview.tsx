@@ -71,6 +71,9 @@ const POSES: { id: Pose; label: string; make: () => PlayerAnimation }[] = [
 
 const DEG = Math.PI / 180
 
+/** Constante de tempo (s) com que o corpo e a cabeça alcançam a direção do mouse. */
+const FOLLOW_SMOOTHING_S = 0.12
+
 interface Props {
   skin: string | null
   cape: string | null
@@ -78,9 +81,11 @@ interface Props {
   nickname: string
   width?: number
   height?: number
+  /** Gira a câmera para as costas (prévia de capa); ao voltar a false, volta para a frente. */
+  showBack?: boolean
 }
 
-export function SkinPreview({ skin, cape, model, nickname, width = 280, height = 380 }: Props) {
+export function SkinPreview({ skin, cape, model, nickname, width = 280, height = 380, showBack = false }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewerRef = useRef<SkinViewer | null>(null)
   const poseRef = useRef<Pose>('idle')
@@ -125,20 +130,26 @@ export function SkinPreview({ skin, cape, model, nickname, width = 280, height =
     window.addEventListener('mousemove', onMove)
 
     let frame = 0
-    const tick = (): void => {
+    let last = performance.now()
+    const tick = (now: number): void => {
       frame = requestAnimationFrame(tick)
+      // Suavização por tempo (não por quadro): igual em 60 Hz e 144 Hz. Com um fator fixo por quadro,
+      // em telas de 144 Hz o boneco seguia cada degrau do mouse e o movimento saía aos trancos.
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
+      last = now
+      const k = 1 - Math.exp(-dt / FOLLOW_SMOOTHING_S)
       // Só segue o mouse em pose parada e olhando de frente (de costas pareceria virar ao contrário).
       const facing = Math.max(0, Math.cos(viewer.controls.getAzimuthalAngle()))
       const follow = poseRef.current === 'idle' ? facing : 0
-      current.yaw += (target.yaw * follow - current.yaw) * 0.2
-      current.pitch += (target.pitch * follow - current.pitch) * 0.2
+      current.yaw += (target.yaw * follow - current.yaw) * k
+      current.pitch += (target.pitch * follow - current.pitch) * k
       viewer.playerObject.rotation.y = current.yaw * 20 * DEG
       if (poseRef.current === 'idle') {
         viewer.playerObject.skin.head.rotation.y = current.yaw * 20 * DEG
         viewer.playerObject.skin.head.rotation.x = current.pitch * 20 * DEG
       }
     }
-    tick()
+    frame = requestAnimationFrame(tick)
 
     const onDoubleClick = (): void => viewer.resetCameraPose()
     canvas.addEventListener('dblclick', onDoubleClick)
@@ -179,6 +190,17 @@ export function SkinPreview({ skin, cape, model, nickname, width = 280, height =
     // A etiqueta é um Sprite próprio; o skinview3d aceita qualquer Object3D aqui.
     viewer.nameTag = nickname ? (pixelNameTag(nickname) as unknown as NameTagObject) : null
   }, [nickname, width, height])
+
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    viewer.resetCameraPose()
+    if (showBack) {
+      viewer.camera.position.x *= -1
+      viewer.camera.position.z *= -1
+      viewer.controls.update()
+    }
+  }, [showBack, width, height])
 
   useEffect(() => {
     poseRef.current = pose

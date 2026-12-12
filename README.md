@@ -9,6 +9,9 @@ Launcher independente para **testar mods NeoForge** em equipe. Instala o Java, o
 1. **Versões → Instalar Java 25 (LTS).** Baixa o Eclipse Temurin do Adoptium para a pasta do launcher; o Java do sistema não é alterado.
 2. **Versões → Nova instância.** Escolha Minecraft + NeoForge (a versão mais recente do NeoForge já vem selecionada) e clique em *Criar e instalar*.
 3. **Personalizar.** Defina seu nickname e escolha sua skin (PNG 64×64 ou 64×32) e, se quiser, uma capa (PNG 64×32). Há pré-visualização 3D.
+   - **Galeria de skins / Galeria de capas:** mostra as skins e capas da comunidade do [SkinMC](https://skinmc.net) dentro do launcher (em alta, melhores, novas…), com busca pelo nome. Clicar mostra a prévia no boneco; nada muda até você clicar em **Usar**. A prévia tem o link para a página do autor.
+   - **Arquivo próprio:** *Escolher arquivo...* ou arraste o PNG para o card *Skin* ou *Capa*. Também passa pela prévia.
+   - **Usadas recentemente:** as últimas 12 skins e 12 capas ficam guardadas (em `skins/historico`) para voltar a elas com um clique.
 4. **Jogar.** O console mostra a saída do jogo e dos seus mods.
 
 **Memória do jogo.** Por padrão a RAM é ajustada automaticamente conforme a memória do computador (PC de 4 GB → 3 GB para o jogo, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB). Em *Configurações* dá para desligar o modo automático e escolher o valor no controle deslizante.
