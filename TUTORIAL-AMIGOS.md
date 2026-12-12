@@ -1,4 +1,4 @@
-# Como jogar no The Mine Odyssey
+# Como jogar no Survival Plus
 
 Na primeira vez leva uns 10 minutos. Depois é só abrir o launcher e clicar em **Jogar**.
 
@@ -11,9 +11,11 @@ Precisa de Windows 10 ou 11 (64 bits).
 3. Abra o **link de convite** que eu te mandei e clique em **Accept**. Use a mesma conta do passo 2.
 4. Deixe o Tailscale **ligado** sempre que for jogar. O ícone dele fica perto do relógio do Windows.
 
+Quem já jogava no servidor antigo não precisa refazer nada aqui: o convite continua valendo.
+
 ## 2. Launcher
 
-1. Instale o **Mirai Launcher Setup 1.1.0.exe** que eu te mandei.
+1. Instale o **Mirai Launcher Setup 2.0.121226.exe** que eu te mandei. Se você já tem o launcher, instale por cima: nada se perde.
    Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
 2. Abra o launcher, escolha seu **nick** e clique em **Começar**.
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.
@@ -32,22 +34,25 @@ Elas aparecem para todos na próxima vez que você abrir o jogo.
 
 ## Atalhos principais
 
-Tudo cabe em teclado 60%, sem teclado numérico.
+Dá para mudar qualquer atalho em **Opções → Controles**.
 
 | Tecla | O que faz |
 |---|---|
-| **B** | Abre a mochila |
+| **B** / **Shift+B** | Abre a mochila / despeja a mochila no baú que você está olhando |
 | **C** | Zoom |
-| **M** / **N** / **U** / **Z** | Mapa / novo waypoint / lista de waypoints / aumenta o minimapa |
+| **M** / **U** / **N** | Mapa / lista de waypoints / novo waypoint |
 | **R** (segurando) | Minera o veio inteiro / derruba a árvore inteira |
-| **V** | Habilidade especial da arma (L_Ender's Cataclysm) |
-| **H** | Progresso dos portais (Nether e End) e party |
-| **Alt** (segurando) | Menu de construção; **[** e **]** desfazem e refazem |
-| **G** / **X** | Montado num dragão ou num avião: atacar ou acelerar / descer |
-| Botão lateral do mouse | Marcar um lugar para o grupo (ping) |
+| **I** | Acessórios (amuletos, anéis, elytra) |
+| **G** / **Ctrl+G** | Modos de construção / modificadores (Effortless Building) |
+| **Ctrl+Z** / **Ctrl+Y** | Desfaz / refaz construção |
+| **Z** | Rolamento de esquiva |
+| **H** / **J** / **X** | Habilidade do capacete / do peitoral / das botas |
+| **V** | Habilidade especial da arma na mão |
+| **Y** | Terminal sem fio do armazenamento |
+| **K** / **O** | Liga os shaders / escolhe o shader |
+| Botão lateral do mouse | Marca um lugar para o grupo (ping) |
+| Clique do meio no inventário | Organiza o inventário |
 | **W** (segurando, sobre um item do Create) | Tutorial animado do item |
-
-Dá para mudar qualquer atalho em **Opções → Controles**.
 
 ## Bom saber
 
@@ -62,9 +67,8 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 
   Ele avisa no chat 5 minutos antes de fechar.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
-- Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**.
+- Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
 - Com o jogo aberto, o launcher some da barra de tarefas e fica no ícone ao lado do relógio do Windows. Ele volta sozinho quando o jogo fecha. Dá para desligar isso em **Configurações**.
-- Para atualizar o launcher, é só instalar a versão nova por cima: nada se perde.
 - **Desinstalar apaga tudo** que o launcher baixou e guardou: modpack, Java, skins, configurações e mundos de um jogador só. O mundo do servidor não é afetado.
 
 ## Deu problema?
@@ -73,4 +77,5 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 |---|---|
 | "Não encontrei o servidor" | Confira se o Tailscale está ligado, se você aceitou o convite e se está dentro do horário do servidor. |
 | "O nickname já está em uso" | Outra pessoa usou esse nick há pouco. Escolha outro em **Personalizar**. |
+| Na lista de servidores aparece versão de pack diferente | Feche o jogo e clique em **Jogar** no launcher: ele atualiza o pack. |
 | Qualquer outra coisa | Me chama e manda um print da tela do launcher. |

@@ -2,6 +2,8 @@
 
 Guia para montar uma máquina Linux sempre ligada como servidor de testes do Mirai Launcher, para devs em cidades diferentes entrarem no mesmo mundo e verem as skins uns dos outros. Complementa o [README](README.md).
 
+> **Montagem real do grupo:** o servidor do Survival Plus segue este roteiro com Tailscale, mais horários de energia, Wake-on-LAN, Discord e atualização automática do pack. A configuração completa (scripts, unidades systemd, `LEIA-ME.txt`) está em `servidor-linux/` no repositório [II-mirai-II/survival-plus](https://github.com/II-mirai-II/survival-plus).
+
 > **Status:** os componentes foram testados separadamente (servidor de sessão, authlib-injector no cliente, instalação do NeoForge). Este roteiro completo em Linux, com vários jogadores remotos, **ainda não foi testado de ponta a ponta**. Se algo divergir, ajuste e documente aqui.
 
 ## Como funciona

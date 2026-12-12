@@ -30,6 +30,16 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
 }
 
 describe('preset embutido', () => {
+  it('troca o modpack aposentado do grupo pelo atual, mas não o escolhido pelo usuário', () => {
+    const withRetired: Preset = { ...preset, retiredModpacks: ['Dono/Pack-Antigo'] }
+    const onOld = applyPreset(config({ modpack: { repo: 'dono/pack-antigo', ref: 'main' } }), withRetired, false)
+    expect(onOld.modpack).toEqual({ repo: 'dono/pack', ref: 'main' })
+    const own = applyPreset(config({ modpack: { repo: 'outro/pack', ref: 'dev' } }), withRetired, false)
+    expect(own.modpack).toEqual({ repo: 'outro/pack', ref: 'dev' })
+    const empty = applyPreset(config(), { ...withRetired, modpack: null }, false)
+    expect(empty.modpack).toEqual({ repo: '', ref: 'main' })
+  })
+
   it('instalação nova já sai com modpack, sessão remota e modo "entrar"', () => {
     const out = applyPreset(config(), preset, true)
     expect(out.modpack).toEqual({ repo: 'dono/pack', ref: 'main' })

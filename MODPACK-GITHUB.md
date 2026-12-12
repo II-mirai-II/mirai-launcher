@@ -175,6 +175,8 @@ Normalmente você não escreve isso à mão: o launcher gera.
 
 O launcher **não** sincroniza mods no servidor. Para manter servidor e clientes iguais, clone o repositório na máquina do servidor e copie a pasta `mods/` (veja o passo 4 do guia de [servidor dedicado](SERVIDOR-DEDICADO.md)).
 
+O servidor do grupo faz isso sozinho: ele mantém um clone do repositório do pack ([II-mirai-II/survival-plus](https://github.com/II-mirai-II/survival-plus)), confere o GitHub a cada 10 minutos e, com versão nova, baixa os mods, avisa no chat e reinicia. Os scripts estão na pasta `servidor-linux/` desse repositório.
+
 ## Problemas comuns
 
 | Sintoma | Causa provável |
