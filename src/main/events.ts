@@ -43,8 +43,16 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+let running = 0
+
+/** Quantas tarefas longas (instalação, modpack, Java...) estão rodando agora. */
+export function activeTasks(): number {
+  return running
+}
+
 /** Executa uma tarefa longa emitindo o evento final (sucesso ou erro) e propagando o resultado. */
 export async function runTask<T>(kind: TaskKind, work: (progress: ProgressFn) => Promise<T>): Promise<T> {
+  running++
   try {
     const result = await work(progressFor(kind))
     finishTask(kind)
@@ -52,5 +60,7 @@ export async function runTask<T>(kind: TaskKind, work: (progress: ProgressFn) =>
   } catch (err) {
     finishTask(kind, err)
     throw err
+  } finally {
+    running--
   }
 }

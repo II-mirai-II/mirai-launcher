@@ -19,7 +19,8 @@ import type {
   SessionStatus,
   SessionTestResult,
   SkinInfo,
-  DefaultSkins
+  DefaultSkins,
+  UpdateState
 } from './types'
 
 /** Chamadas renderer -> main (ipcRenderer.invoke). */
@@ -27,6 +28,11 @@ export interface IpcInvokeMap {
   'app:info': { req: void; res: AppInfo }
   'app:open': { req: { target: 'data' | 'instance' | 'logs' | 'skins'; instanceId?: string }; res: void }
   'app:openExternal': { req: string; res: void }
+
+  /** Espera a checagem de atualização da abertura (no máximo ~10 s) e devolve o estado. */
+  'update:startup': { req: void; res: UpdateState }
+  'update:install': { req: void; res: void }
+  'update:skip': { req: void; res: void }
 
   'config:get': { req: void; res: AppConfig }
   'config:set': { req: ConfigPatch; res: AppConfig }
@@ -98,6 +104,7 @@ export interface IpcEventMap {
   'game:log': GameLogLine
   'game:state': GameState
   'session:peers': DiscoveredHost[]
+  'update:state': UpdateState
 }
 
 export type InvokeChannel = keyof IpcInvokeMap

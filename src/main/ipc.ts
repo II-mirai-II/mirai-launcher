@@ -18,6 +18,7 @@ import { applySession, registerBusyCheck, registerPlayer, sessionStatus, setDisc
 import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
+import { installDownloaded, skipStartupInstall, waitStartupCheck } from './updater'
 
 /** Instância de modpack ativa (é nela que os gráficos automáticos valem). */
 async function activePack(): Promise<{ dir: string | null; state: PackState | null }> {
@@ -39,6 +40,10 @@ const handlers: Handlers = {
     totalMemoryMb: Math.round(totalmem() / 1024 / 1024),
     autoMemoryMb: autoMemoryMb(totalmem())
   }),
+
+  'update:startup': () => waitStartupCheck(),
+  'update:install': () => installDownloaded(),
+  'update:skip': () => skipStartupInstall(),
 
   'app:open': async ({ target, instanceId }) => {
     let dir: string

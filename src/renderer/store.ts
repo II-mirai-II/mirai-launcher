@@ -12,7 +12,8 @@ import type {
   PackSyncResult,
   ProgressEvent,
   SessionStatus,
-  TaskKind
+  TaskKind,
+  UpdateState
 } from '@shared/types'
 import { sfx } from './sound'
 
@@ -40,6 +41,13 @@ interface State {
   session: SessionStatus | null
   packCheck: PackCheckResult | null
   toasts: Toast[]
+  /** Atualização do próprio launcher. */
+  update: UpdateState | null
+  /** A versão nova foi achada na abertura: a tela de atualização bloqueia até instalar. */
+  updateBlocking: boolean
+  /** O jogador escolheu seguir sem esperar a atualização da abertura. */
+  updateSkipped: boolean
+  skipUpdate: () => void
 
   setPage: (page: Page) => void
   init: () => Promise<void>
@@ -73,6 +81,14 @@ export const useStore = create<State>((set, get) => ({
   session: null,
   packCheck: null,
   toasts: [],
+  update: null,
+  updateBlocking: false,
+  updateSkipped: false,
+
+  skipUpdate: () => {
+    set({ updateSkipped: true })
+    void window.mirai.invoke('update:skip').catch(() => undefined)
+  },
 
   setPage: (page) => set({ page }),
 
@@ -149,6 +165,15 @@ export const useStore = create<State>((set, get) => ({
     )
     window.mirai.on('game:state', (game) => set({ game }))
     window.mirai.on('session:peers', (peers) => set({ peers }))
+    window.mirai.on('update:state', (update) => set({ update }))
+
+    // Antes de liberar a tela: se houver launcher novo, a tela de atualização assume daqui.
+    try {
+      const update = await window.mirai.invoke('update:startup')
+      set({ update, updateBlocking: update.phase === 'downloading' || update.phase === 'installing' })
+    } catch {
+      // sem atualizador (desenvolvimento) ou falha: segue normal
+    }
 
     try {
       const [appInfo, config, instances, java, game] = await Promise.all([

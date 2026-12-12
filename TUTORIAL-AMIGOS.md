@@ -15,7 +15,7 @@ Quem já jogava no servidor antigo não precisa refazer nada aqui: o convite con
 
 ## 2. Launcher
 
-1. Instale o **Mirai Launcher Setup 2.0.121226.exe** que eu te mandei. Se você já tem o launcher, instale por cima: nada se perde.
+1. Instale o **Mirai-Launcher-Setup-2.1.0.exe** que eu te mandei (ou baixe em github.com/II-mirai-II/mirai-launcher/releases). Se você já tem o launcher, instale por cima: nada se perde. Daqui em diante ele se atualiza sozinho.
    Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
 2. Abra o launcher, escolha seu **nick** e clique em **Começar**.
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.
@@ -71,7 +71,7 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 - **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou.
 - **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar os chefes do mundo normal (Wroughtnaut, Frostmaw, os golens dos templos...). Para o End, os do Nether e os chefes mais difíceis. Aperte **P** para ver a lista e o seu progresso.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
-- Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
+- O launcher se atualiza sozinho: quando sai versão nova, ele mostra **Atualizando o launcher** ao abrir e reabre já atualizado (se o Windows pedir permissão de administrador, clique em **Sim**). Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
 - Com o jogo aberto, o launcher some da barra de tarefas e fica no ícone ao lado do relógio do Windows. Ele volta sozinho quando o jogo fecha. Dá para desligar isso em **Configurações**.
 - **Desinstalar apaga tudo** que o launcher baixou e guardou: modpack, Java, skins, configurações e mundos de um jogador só. O mundo do servidor não é afetado.
 

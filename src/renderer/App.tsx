@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Backdrop } from './components/Backdrop'
+import { UpdateReadyBar, UpdateScreen } from './components/UpdateScreen'
 import { Credits } from './pages/Credits'
 import { Customize } from './pages/Customize'
 import { Home } from './pages/Home'
@@ -50,6 +51,7 @@ export function App() {
   const onboarded = useStore((s) => s.config?.onboarded ?? true)
   const volume = useStore((s) => s.config?.uiVolume)
   const init = useStore((s) => s.init)
+  const updating = useStore((s) => s.updateBlocking && !s.updateSkipped && (s.update?.phase === 'downloading' || s.update?.phase === 'installing'))
 
   useEffect(() => {
     installUiSounds()
@@ -82,7 +84,9 @@ export function App() {
   return (
     <div className="relative h-full">
       <Backdrop quiet={!onboarded ? false : page !== 'home'} />
-      {!onboarded ? (
+      {updating ? (
+        <UpdateScreen />
+      ) : !onboarded ? (
         <Welcome />
       ) : page === 'home' ? (
         <div key="home" className="animate-page h-full">
@@ -93,6 +97,7 @@ export function App() {
           <div className="mx-auto max-w-5xl">{PAGES[page]()}</div>
         </main>
       )}
+      <UpdateReadyBar />
       <Toasts />
     </div>
   )

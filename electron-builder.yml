@@ -17,12 +17,21 @@ extraResources:
   - from: build/icon.ico
     to: icon.ico
 asar: true
+# Atualização automática (src/main/updater.ts): o launcher lê o latest.yml do último Release deste repositório
+# público. "npm run release" gera o instalador e publica o Release (precisa de GH_TOKEN, ver README).
+publish:
+  provider: github
+  owner: II-mirai-II
+  repo: mirai-launcher
+  releaseType: release
 win:
   icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
 nsis:
+  # Sem espaços: é o nome do asset no Release e o que o latest.yml aponta.
+  artifactName: Mirai-Launcher-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
   shortcutName: Mirai Launcher

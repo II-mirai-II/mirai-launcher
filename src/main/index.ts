@@ -6,6 +6,7 @@ import { stopGame } from './launch'
 import { shutdownSession } from './session'
 import { migrateLegacyDataDir } from './paths'
 import { setupTray, showWindow } from './tray'
+import { startUpdater } from './updater'
 
 const isDev = !app.isPackaged && process.env['ELECTRON_RENDERER_URL'] !== undefined
 
@@ -77,6 +78,7 @@ if (!gotLock) {
     await migrateLegacyDataDir()
     await loadConfig()
     registerIpc()
+    startUpdater()
     setupTray(createWindow())
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

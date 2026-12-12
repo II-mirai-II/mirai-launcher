@@ -99,8 +99,26 @@ npm install
 npm run dev          # launcher em modo desenvolvimento
 npm run typecheck
 npm test
-npm run dist         # instalador NSIS em release/
+npm run dist         # instalador NSIS em release/ (sem publicar)
+npm run release      # instalador + Release no GitHub: os launchers instalados se atualizam sozinhos
 ```
+
+### Atualização automática
+
+O launcher se atualiza sozinho pelos Releases deste repositório (`electron-updater`, código em `src/main/updater.ts`, origem em `publish` do `electron-builder.yml`).
+
+- **Ao abrir**, ele confere o `latest.yml` do último Release (espera no máximo 10 s). Havendo versão nova, mostra *Atualizando o launcher* com o progresso, instala em silêncio e reabre já atualizado. O download é diferencial (pelo `.blockmap`): só baixa o que mudou.
+- **Com o launcher aberto**, confere de novo a cada 4 h. Uma versão achada assim não interrompe nada: aparece *Launcher X pronto* com o botão *Reiniciar agora*, e ela entra quando o launcher fechar.
+- Sem internet, ou com o GitHub fora do ar, o launcher abre normal na versão atual (o motivo fica em `updater.log` na pasta de dados).
+- Quem instalou "para todos os usuários" vê o aviso de administrador do Windows a cada atualização. "Só para mim" atualiza sem aviso.
+
+**Publicar uma versão:**
+
+1. Suba a `version` do `package.json` (semver: `2.1.0` → `2.1.1`). Ela precisa ser maior que a anterior, ou ninguém recebe.
+2. `npm run release` com um token do GitHub no ambiente: `$env:GH_TOKEN = (gh auth token)` (ou um token fino com *Contents: read and write* neste repositório). O build envia o instalador, o `.blockmap` e o `latest.yml` para um Release `v<versão>`.
+3. Pronto: cada launcher instalado se atualiza ao abrir.
+
+Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a origem e `MIRAI_UPDATE_DRY=1` faz tudo menos instalar.
 
 > No VS Code, se a variável `ELECTRON_RUN_AS_NODE=1` estiver definida no terminal, remova-a antes de rodar o Electron (`Remove-Item Env:\ELECTRON_RUN_AS_NODE`), ou o app abre como Node puro.
 

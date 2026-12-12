@@ -239,6 +239,22 @@ export interface DedicatedResult {
   sessionCommand: string
 }
 
+/** Atualização automática do launcher (src/main/updater.ts). */
+export interface UpdateState {
+  /**
+   * disabled: rodando sem empacotar (desenvolvimento); checking/none/error: checagem; downloading: baixando a
+   * versão nova; ready: baixada, entra ao fechar o launcher; installing: fechando para instalar e reabrir.
+   */
+  phase: 'idle' | 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'installing' | 'error'
+  current: string
+  version?: string
+  percent?: number
+  transferred?: number
+  total?: number
+  bytesPerSecond?: number
+  error?: string
+}
+
 export interface AppInfo {
   version: string
   dataDir: string
