@@ -115,7 +115,7 @@ O launcher se atualiza sozinho pelos Releases deste repositório (`electron-upda
 **Publicar uma versão:**
 
 1. Suba a `version` do `package.json` (semver: `2.1.0` → `2.1.1`). Ela precisa ser maior que a anterior, ou ninguém recebe.
-2. `npm run release` com um token do GitHub no ambiente: `$env:GH_TOKEN = (gh auth token)` (ou um token fino com *Contents: read and write* neste repositório). O build envia o instalador, o `.blockmap` e o `latest.yml` para um Release `v<versão>`.
+2. Faça o commit e o `git push`, e rode `npm run release` (com o `gh` logado: `gh auth login`). Ele gera o instalador e cria o Release `v<versão>` com o instalador, o `.blockmap` e o `latest.yml`, depois confere pela URL pública que o `latest.yml` bate com o instalador (`scripts/release.mjs`).
 3. Pronto: cada launcher instalado se atualiza ao abrir.
 
 Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a origem e `MIRAI_UPDATE_DRY=1` faz tudo menos instalar.

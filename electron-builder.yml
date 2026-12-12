@@ -18,7 +18,7 @@ extraResources:
     to: icon.ico
 asar: true
 # Atualização automática (src/main/updater.ts): o launcher lê o latest.yml do último Release deste repositório
-# público. "npm run release" gera o instalador e publica o Release (precisa de GH_TOKEN, ver README).
+# público. Daqui sai o app-update.yml embutido no app; quem publica é o scripts/release.mjs ("npm run release").
 publish:
   provider: github
   owner: II-mirai-II

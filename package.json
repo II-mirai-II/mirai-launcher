@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "dist": "npm run build && npm run build:session && electron-builder --win --x64 --publish never",
-    "release": "npm run build && npm run build:session && electron-builder --win --x64 --publish always"
+    "release": "npm run dist && node scripts/release.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
