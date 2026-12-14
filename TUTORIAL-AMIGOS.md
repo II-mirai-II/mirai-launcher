@@ -57,6 +57,24 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 | Clique do meio no inventário | Organiza o inventário |
 | **W** (segurando, sobre um item do Create) | Tutorial animado do item |
 
+## Jogar com controle
+
+Conecte o controle (Xbox, PlayStation, Switch ou genérico, com fio ou Bluetooth) antes ou depois de abrir o jogo: ele é reconhecido sozinho, e os ícones dos botões aparecem na tela. Se aparecer uma tela de calibração, é só seguir as instruções. O mouse e o teclado continuam funcionando ao mesmo tempo.
+
+| Botão | O que faz |
+|---|---|
+| Analógico esquerdo / pressionado | Anda / corre |
+| Analógico direito / pressionado | Mira / agacha (no ar, encostado numa parede, segure pressionado para agarrar e use A para subir) |
+| **A** / **B** | Pula / abre a mochila |
+| **X** / **Y** | Troca o item de mão / inventário |
+| **RT** / **LT** | Ataca e quebra / usa e coloca |
+| **LB** / **RB** | Item anterior / próximo da barra |
+| D-pad ↑ / ↓ / ← | Chat / solta o item / põe na mão o bloco que você está olhando |
+| **D-pad →** | Menu radial: mapa, portais, marcar local, novo waypoint, construção, sair da aeronave, jogadores e screenshot |
+| **View** / **Menu** | Muda a câmera / pausa |
+
+Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando precisa digitar, aparece um teclado na tela. Para mudar qualquer botão: *Opções → Controlify*.
+
 ## Bom saber
 
 - Horário do servidor (fora disso ele está dormindo):
