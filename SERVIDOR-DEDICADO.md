@@ -196,6 +196,20 @@ Com CGNAT, ninguém de fora consegue abrir conexão até o servidor. A saída é
 
    - **Passo 9 (systemd):** na unit `mirai-session.service`, use `After=network.target tailscaled.service`.
 
+5. **Limite as portas na política do Tailscale (obrigatório se houver convidados que você não conhece bem).** No Linux, o Tailscale aceita tudo o que chega pela `tailscale0` numa regra própria (`ts-input`) que roda **antes** do ufw: as regras `on tailscale0` acima não filtram nada, e cada convidado alcança **todas** as portas do servidor (SSH incluído). O filtro de verdade é a política de acesso, em <https://login.tailscale.com/admin/acls>:
+
+   ```json
+   {
+     "hosts": { "servidor": "100.x.y.z" },
+     "grants": [
+       { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+       { "src": ["autogroup:shared"], "dst": ["servidor"], "ip": ["tcp:25565", "tcp:25585"] }
+     ]
+   }
+   ```
+
+   A primeira regra mantém o acesso total das máquinas da sua própria conta; a segunda deixa quem recebeu o compartilhamento só no jogo e na sessão. Mesmo assim, deixe o SSH só com chave fora da rede de casa (no `sshd_config`: `PasswordAuthentication no` e um bloco `Match Address 192.168.x.0/24` com `PasswordAuthentication yes`).
+
 ### Para cada jogador (Windows)
 
 1. Instalar o Tailscale (<https://tailscale.com/download>) e criar a própria conta gratuita.
@@ -392,7 +406,8 @@ Quem mudar de skin, capa ou nickname só precisa salvar e abrir o jogo de novo: 
 ## Segurança: o que esperar
 
 - O servidor de sessão usa **HTTP sem criptografia**. A senha da sessão trafega em texto puro. Para internet aberta, o ideal é colocar um proxy HTTPS na frente (o suporte a isso no launcher não está implementado).
-- Não há senha por usuário: quem chegar na porta 25585 e souber a senha da sessão registra qualquer nickname. Um nick fica reservado à instalação que o usou por 10 minutos após a última atividade.
+- O nick pertence à primeira instalação do launcher que o registrou (o `clientId` dela funciona como senha do nick), para sempre e sem diferença entre maiúsculas e minúsculas. Não existe login só pelo nick (`/authserver/authenticate` não existe). Para passar um nick a outra instalação (PC novo, launcher reinstalado), escreva o nick numa linha de `liberar-nicks.txt` dentro da pasta `--data`; o próximo registro desse nick o assume, o token antigo deixa de valer e a linha sai do arquivo.
+- Banir pelo nick no Minecraft não segura ninguém: com outro nick a pessoa tem outro UUID. Com Tailscale, o banimento de verdade é remover o compartilhamento da máquina para a conta dela.
 - Compartilhe a senha apenas com a equipe e restrinja as portas por firewall/IP se possível.
 
 ## Problemas comuns
@@ -408,7 +423,7 @@ Quem mudar de skin, capa ou nickname só precisa salvar e abrir o jogo de novo: 
 | Skins aparecem, mas as capas não | O `mirai-session-server.cjs` do servidor é de uma versão antiga: atualize o arquivo e reinicie. |
 | Entra no servidor, mas todos têm skin padrão | `online-mode=false`, `-javaagent` ausente em `user_jvm_args.txt`, ou `--public-host` inalcançável pelos clientes. |
 | "Invalid session" / não consegue entrar | Cliente não está no modo *Entrar numa sessão* (apontando para o mesmo servidor), ou o servidor de sessão reiniciou sem a pasta `--data` original. |
-| "O nickname já está em uso por outro jogador" | Outro launcher usou esse nick nos últimos 10 min. Escolha outro nick ou aguarde. |
+| "O nickname já pertence a outro jogador" | Outra instalação do launcher registrou esse nick antes. Escolha outro nick; se o nick é seu (PC novo, launcher reinstalado), peça ao dono do servidor para liberá-lo em `liberar-nicks.txt`. |
 | Senha da sessão incorreta | A senha no launcher difere da do `--password`. |
 | Servidor Minecraft não sobe | Falta `eula.txt`, Java de versão errada ou mods incompatíveis (veja `journalctl -u mirai-minecraft`). |
 | Erro de mods/versão ao conectar | Cliente e servidor com versões de Minecraft, NeoForge ou mods diferentes. |

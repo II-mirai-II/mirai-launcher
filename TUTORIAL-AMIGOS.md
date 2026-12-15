@@ -100,6 +100,6 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 |---|---|
 | "Não encontrei o servidor" | Confira se o Tailscale está ligado, se você aceitou o convite e se está dentro do horário do servidor. |
 | O Windows pergunta se libera o **Java** / **javaw** no firewall | Clique em **Permitir acesso**. Se negar, você entra no servidor e cai uns 30 s depois com "Tempo esgotado". Se já negou, procure "Permitir um aplicativo pelo Firewall do Windows" no menu Iniciar e marque o Java nas redes Privada e Pública. |
-| "O nickname já está em uso" | Outra pessoa usou esse nick há pouco. Escolha outro em **Personalizar**. |
+| "O nickname já pertence a outro jogador" | Cada nick fica com o primeiro launcher que entrou com ele. Escolha outro em **Personalizar**. Se o nick é seu e você trocou de PC ou reinstalou o launcher, peça para liberarem o nick no servidor. |
 | Na lista de servidores aparece versão de pack diferente | Feche o jogo e clique em **Jogar** no launcher: ele atualiza o pack. |
 | Qualquer outra coisa | Me chama e manda um print da tela do launcher. |

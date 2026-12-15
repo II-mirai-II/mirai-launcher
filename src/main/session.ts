@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { normalizeAddress } from '@shared/address'
 import type { AppConfig, SessionStatus, SessionTestResult } from '@shared/types'
 import { createSessionServer, type SessionServer } from '../session-server/server'
@@ -18,6 +19,14 @@ let embeddedSignature = ''
 let stopAnnouncer: (() => void) | null = null
 let stopListener: (() => void) | null = null
 let apiRoot: string | null = null
+
+/**
+ * Id do anúncio na LAN. O clientId é a "senha" do nick no servidor de sessão (quem o tem entra com aquele nick),
+ * então o anúncio, que qualquer um na rede lê, leva só um derivado dele.
+ */
+function announceId(clientId: string): string {
+  return createHash('sha256').update(`mirai-anuncio:${clientId}`).digest('hex').slice(0, 32)
+}
 let lanAddresses: string[] = []
 let activePort = 0
 let currentMode: SessionStatus['mode'] = 'solo'
@@ -97,7 +106,7 @@ export async function applySession(): Promise<SessionStatus> {
   stopAnnouncer = null
   if (mode === 'host') {
     stopAnnouncer = startAnnouncer({
-      id: cfg.clientId,
+      id: announceId(cfg.clientId),
       name: cfg.session.hostName,
       hostNick: cfg.nickname,
       port: activePort,
@@ -121,7 +130,7 @@ export function setDiscovery(enabled: boolean): void {
     emit('session:peers', [])
     return
   }
-  stopListener = startListener((hosts) => emit('session:peers', hosts), getConfig().clientId)
+  stopListener = startListener((hosts) => emit('session:peers', hosts), announceId(getConfig().clientId))
 }
 
 async function readError(res: Response): Promise<string> {

@@ -91,7 +91,7 @@ Operadora com CGNAT: se ela entrega IPv6 e todos os jogadores têm IPv6, dá par
 
 As capas viajam pelo mesmo caminho das skins. Um servidor dedicado já instalado precisa receber o `mirai-session-server.cjs` novo; com o antigo nada quebra, mas as capas não aparecem.
 
-Modelo de confiança: não há senha por usuário. Quem alcança o servidor de sessão pode registrar um nickname. Um nickname fica reservado para a instalação que o usou por 10 minutos após a última atividade. Em servidores expostos à internet, use `--password`.
+Modelo de confiança: cada nickname pertence à primeira instalação do launcher que o registrou, para sempre (sem diferença entre maiúsculas e minúsculas); o dono do servidor libera um nick escrevendo-o em `liberar-nicks.txt`, na pasta de dados da sessão. Quem alcança o servidor de sessão ainda pode registrar nicks livres. Em servidores expostos à internet, use `--password`. Com Tailscale, limite as portas na política de acesso: o ufw não filtra o que chega pela `tailscale0` (veja o [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md)).
 
 ## Desenvolvimento
 

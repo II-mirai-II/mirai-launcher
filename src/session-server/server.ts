@@ -85,8 +85,12 @@ class HttpError extends Error {
 /** Cabe skin + capa de 1 MB cada, em base64. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024
 const JOIN_TTL_MS = 5 * 60 * 1000
-/** Um nick ocupado por outro clientId só é liberado após esse tempo sem atividade. */
-const NICK_LOCK_MS = 10 * 60 * 1000
+/**
+ * O nick pertence ao primeiro launcher (clientId) que o registrou, para sempre: o clientId funciona como a
+ * senha daquele nick. Para passar um nick a outro launcher (PC novo, launcher reinstalado), o dono do servidor
+ * escreve o nick numa linha deste arquivo, na pasta de dados; o próximo registro desse nick o assume e a linha sai.
+ */
+export const RELEASE_FILE = 'liberar-nicks.txt'
 
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest()
@@ -221,6 +225,22 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     return state.profiles[dashUuid(id)]
   }
 
+  /** Tira `lowerNick` do arquivo de liberação; true se ele estava lá. */
+  async function consumeRelease(lowerNick: string): Promise<boolean> {
+    const file = join(options.dataDir, RELEASE_FILE)
+    let text: string
+    try {
+      text = await readFile(file, 'utf8')
+    } catch {
+      return false
+    }
+    const lines = text.split(/\r?\n/)
+    const rest = lines.filter((line) => line.trim().toLowerCase() !== lowerNick)
+    if (rest.length === lines.length) return false
+    await writeFile(file, rest.join('\n'))
+    return true
+  }
+
   function pruneJoins(): void {
     const limit = Date.now() - JOIN_TTL_MS
     for (const [key, rec] of joins) if (rec.at < limit) joins.delete(key)
@@ -261,9 +281,18 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     }
 
     const uuid = offlineUuid(nickname)
-    const existing = state.profiles[uuid]
-    if (existing && existing.clientId !== clientId && Date.now() - existing.lastSeen < NICK_LOCK_MS) {
-      throw new HttpError(409, 'ForbiddenOperationException', `O nickname "${nickname}" já está em uso por outro jogador.`)
+    // "Fulano" e "fulano" geram UUIDs diferentes, mas para os jogadores são o mesmo nome: a trava vale para os dois.
+    const lower = nickname.toLowerCase()
+    const owned = Object.values(state.profiles).filter((p) => p.name.toLowerCase() === lower)
+    if (owned.some((p) => p.clientId !== clientId)) {
+      if (!(await consumeRelease(lower))) {
+        throw new HttpError(409, 'ForbiddenOperationException', `O nickname "${nickname}" já pertence a outro jogador.`)
+      }
+      // Liberado pelo dono do servidor: o perfil antigo e os tokens dele deixam de valer.
+      for (const p of owned) {
+        delete state.profiles[p.uuid]
+        for (const [token, owner] of Object.entries(state.tokens)) if (owner === p.uuid) delete state.tokens[token]
+      }
     }
 
     const saveTexture = async (base64: unknown, kind: 'skin' | 'cape'): Promise<string | undefined> => {
@@ -370,23 +399,6 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     res.end(png)
   }
 
-  async function handleAuthenticate(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = asRecord(await readJsonBody(req))
-    const username = typeof body.username === 'string' ? body.username : ''
-    const profile = state.profiles[offlineUuid(username)]
-    if (!profile) throw new HttpError(403, 'ForbiddenOperationException', 'Perfil desconhecido. Abra o jogo pelo launcher.')
-    const accessToken = randomBytes(16).toString('hex')
-    state.tokens[accessToken] = profile.uuid
-    schedulePersist()
-    const selected = { id: undashedUuid(profile.uuid), name: profile.name }
-    sendJson(res, 200, {
-      accessToken,
-      clientToken: typeof body.clientToken === 'string' ? body.clientToken : randomBytes(8).toString('hex'),
-      availableProfiles: [selected],
-      selectedProfile: selected
-    })
-  }
-
   async function handleTokenCheck(req: IncomingMessage, res: ServerResponse, mode: 'validate' | 'refresh' | 'invalidate'): Promise<void> {
     const body = asRecord(await readJsonBody(req))
     const token = typeof body.accessToken === 'string' ? body.accessToken : ''
@@ -412,8 +424,15 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://placeholder')
-    const path = url.pathname.replace(/\/{2,}/g, '/')
+    const raw = req.url ?? '/'
+    const queryAt = raw.indexOf('?')
+    // Barras repetidas são juntadas antes de interpretar ("//x" viraria um host).
+    const rawPath = (queryAt < 0 ? raw : raw.slice(0, queryAt)).replace(/\/{2,}/g, '/')
+    const url = new URL(rawPath + (queryAt < 0 ? '' : raw.slice(queryAt)), 'http://placeholder')
+    // O URL resolve "..", "%2e%2e" e "\" no caminho. Um proxy que só repassa um prefixo (o Tailscale Funnel em
+    // /cabecas -> /mirai/head) viraria porta para a API inteira: caminho que muda ao ser resolvido é recusado.
+    if (url.pathname !== rawPath) throw new HttpError(400, 'IllegalArgumentException', 'Invalid path.')
+    const path = url.pathname
     const method = req.method ?? 'GET'
     const key = `${method} ${path}`
 
@@ -430,8 +449,8 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
         return handleHasJoined(req, res, url)
       case 'POST /api/profiles/minecraft':
         return handleProfileSearch(req, res)
-      case 'POST /authserver/authenticate':
-        return handleAuthenticate(req, res)
+      // Sem /authserver/authenticate: ele dava token só pelo nick (qualquer um entrava como qualquer jogador).
+      // O token sai apenas de /mirai/register, que confere o clientId dono do nick.
       case 'POST /authserver/validate':
         return handleTokenCheck(req, res, 'validate')
       case 'POST /authserver/refresh':

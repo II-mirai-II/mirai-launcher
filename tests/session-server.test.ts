@@ -1,9 +1,10 @@
 import { createPublicKey, createVerify, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createSessionServer, type SessionServer } from '../src/session-server/server'
+import { createSessionServer, RELEASE_FILE, type SessionServer } from '../src/session-server/server'
 import { offlineUuid, undashedUuid } from '../src/shared/uuid'
 import { makePng } from './helpers'
 
@@ -134,6 +135,45 @@ describe('regras de registro', () => {
     expect((await register('Carol', 'client-carol-001')).status).toBe(200)
     const intruso = await register('Carol', 'client-intruso-1')
     expect(intruso.status).toBe(409)
+    // A trava não depende de maiúsculas ("carol" geraria outro UUID com o mesmo nome na tela).
+    expect((await register('carol', 'client-intruso-1')).status).toBe(409)
+  })
+
+  it('a trava do nick não expira: só o dono do servidor libera, pelo arquivo de liberação', async () => {
+    const dono = (await (await register('Frank', 'client-frank-001')).json()) as { accessToken: string }
+    expect((await register('Frank', 'client-frank-pc2')).status).toBe(409)
+
+    await writeFile(join(dir, RELEASE_FILE), 'outro\nfrank\n')
+    const novo = await register('Frank', 'client-frank-pc2')
+    expect(novo.status).toBe(200)
+    // O token do launcher antigo deixa de valer, a linha sai do arquivo e o nick fica com o launcher novo.
+    expect((await post('/authserver/validate', { accessToken: dono.accessToken })).status).toBe(403)
+    expect(await readFile(join(dir, RELEASE_FILE), 'utf8')).toBe('outro\n')
+    expect((await register('Frank', 'client-frank-001')).status).toBe(409)
+  })
+
+  it('não há /authserver/authenticate: o nick sozinho não dá token', async () => {
+    await register('Grace', 'client-grace-001')
+    const res = await post('/authserver/authenticate', { username: 'Grace', password: '' })
+    expect(res.status).toBe(404)
+  })
+
+  it('recusa caminho com "..", "%2e%2e" ou "\\" (um proxy de /mirai/head não alcança o resto da API)', async () => {
+    const { port } = new URL(root)
+    const rawGet = (path: string): Promise<number> =>
+      new Promise((resolveStatus, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+          res.resume()
+          resolveStatus(res.statusCode ?? 0)
+        })
+        req.on('error', reject)
+        req.end()
+      })
+    for (const path of ['/mirai/head/../info', '/mirai/head/%2e%2e/info', '/mirai/head/%2E%2e/info', '/mirai/head/..\\info', '/mirai/./info']) {
+      expect(await rawGet(path)).toBe(400)
+    }
+    expect(await rawGet('/mirai/info')).toBe(200)
+    expect(await rawGet('//mirai//info?x=1')).toBe(200)
   })
 
   it('valida nick, clientId e skin', async () => {
