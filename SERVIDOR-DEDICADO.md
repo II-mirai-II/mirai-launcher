@@ -208,7 +208,7 @@ Com CGNAT, ninguém de fora consegue abrir conexão até o servidor. A saída é
    }
    ```
 
-   A primeira regra mantém o acesso total das máquinas da sua própria conta; a segunda deixa quem recebeu o compartilhamento só no jogo e na sessão. Mesmo assim, deixe o SSH só com chave fora da rede de casa (no `sshd_config`: `PasswordAuthentication no` e um bloco `Match Address 192.168.x.0/24` com `PasswordAuthentication yes`).
+   A primeira regra mantém o acesso total das máquinas da sua própria conta; a segunda deixa quem recebeu o compartilhamento só no jogo e na sessão. Se o modpack tiver o **Simple Voice Chat**, acrescente `"udp:24454"` à lista da segunda regra (a voz usa essa porta UDP) e libere a mesma porta no firewall do servidor. Mesmo assim, deixe o SSH só com chave fora da rede de casa (no `sshd_config`: `PasswordAuthentication no` e um bloco `Match Address 192.168.x.0/24` com `PasswordAuthentication yes`).
 
 ### Para cada jogador (Windows)
 
