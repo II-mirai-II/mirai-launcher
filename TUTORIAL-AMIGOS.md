@@ -85,7 +85,7 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
   | Sábado e domingo | 14:00 até 03:00 da madrugada |
 
   Ele avisa no chat 5 minutos antes de fechar.
-- **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou.
+- **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou. **Nunca entram no sorteio:** mochilas, caixas de shulker, qualquer item com outros itens dentro, netherite (detritos ancestrais, lingote e equipamentos), élitro, maça, XP Tome, Pedra de Teletransporte, aeronaves, foguetes e alguns itens raros (estrela do Nether, sinalizador, totem, maçã dourada encantada...).
 - **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar os chefes do mundo normal (Wroughtnaut, Frostmaw, os golens dos templos...). Para o End, os do Nether e os chefes mais difíceis. Aperte **P** para ver a lista e o seu progresso.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
 - O launcher se atualiza sozinho: quando sai versão nova, ele mostra **Atualizando o launcher** ao abrir e reabre já atualizado (se o Windows pedir permissão de administrador, clique em **Sim**). Quando o modpack tem novidade, o launcher atualiza sozinho ao clicar em **Jogar**. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
