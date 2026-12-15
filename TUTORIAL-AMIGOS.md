@@ -81,10 +81,8 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 
   | Dia | Online |
   |---|---|
-  | Segunda a quinta | 16:00 até meia-noite |
-  | Sexta | 16:00 até 02:30 |
-  | Sábado | 14:00 até 02:30 |
-  | Domingo | 14:00 até meia-noite |
+  | Segunda a sexta | 16:00 até 03:00 da madrugada |
+  | Sábado e domingo | 14:00 até 03:00 da madrugada |
 
   Ele avisa no chat 5 minutos antes de fechar.
 - **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou.
