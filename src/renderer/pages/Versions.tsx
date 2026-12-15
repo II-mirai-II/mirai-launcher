@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MinecraftNeoForgeGroup } from '@shared/neoforge'
 import { Badge, Button, Card, Field, PageHeader, Select, TaskProgress, TextInput, Toggle } from '../components/ui'
 import { JavaCard } from '../components/JavaCard'
+import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
 
 export function Versions() {
@@ -13,6 +14,7 @@ export function Versions() {
   const refreshInstances = useStore((s) => s.refreshInstances)
   const refreshConfig = useStore((s) => s.refreshConfig)
   const notify = useStore((s) => s.notify)
+  const t = useT()
 
   const [groups, setGroups] = useState<MinecraftNeoForgeGroup[]>([])
   const [loading, setLoading] = useState(true)
@@ -58,41 +60,41 @@ export function Versions() {
     await refreshInstances()
     await refreshConfig()
     setNameTouched(false)
-    await attempt(() => window.mirai.invoke('instances:install', { id: inst.id }), `Instância "${inst.name}" pronta para jogar.`)
+    await attempt(() => window.mirai.invoke('instances:install', { id: inst.id }), t('versions.ready', { name: inst.name }))
     await refreshInstances()
   }
 
   const install = async (id: string, label: string): Promise<void> => {
-    await attempt(() => window.mirai.invoke('instances:install', { id }), `"${label}" instalada.`)
+    await attempt(() => window.mirai.invoke('instances:install', { id }), t('versions.installed', { name: label }))
     await refreshInstances()
   }
 
   const remove = async (id: string): Promise<void> => {
     setConfirmDelete(null)
-    await attempt(() => window.mirai.invoke('instances:delete', { id }), 'Instância removida.')
+    await attempt(() => window.mirai.invoke('instances:delete', { id }), t('versions.removed'))
     await refreshInstances()
     await refreshConfig() // o main limpa a instância ativa se ela foi removida
   }
 
   return (
     <div>
-      <PageHeader title="Versões" description="Escolha a versão do Minecraft e do NeoForge que deseja jogar. Cada instância tem a própria pasta de mods, configurações e mundos." />
+      <PageHeader title={t('nav.versions')} description={t('versions.description')} />
 
       <div className="space-y-5">
         <JavaCard />
 
         <Card
-          title="Nova instância"
-          subtitle="Mostra só versões do Minecraft que têm NeoForge disponível."
+          title={t('versions.new')}
+          subtitle={t('versions.newHint')}
           actions={
             <Button variant="ghost" onClick={() => load(true)} disabled={loading} busy={loading}>
-              Atualizar lista
+              {t('versions.refresh')}
             </Button>
           }
         >
-          {offline && <p className="mb-3 text-xs text-warn">Sem conexão: usando a lista salva anteriormente.</p>}
+          {offline && <p className="mb-3 text-xs text-warn">{t('versions.offline')}</p>}
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Versão do Minecraft">
+            <Field label={t('versions.minecraft')}>
               <Select value={mc} onChange={(e) => setMc(e.target.value)} disabled={loading || installing}>
                 {groups.map((g) => (
                   <option key={g.minecraft} value={g.minecraft}>
@@ -101,18 +103,18 @@ export function Versions() {
                 ))}
               </Select>
             </Field>
-            <Field label="Versão da API NeoForge">
+            <Field label={t('versions.neoforge')}>
               <Select value={neoforge} onChange={(e) => setNeoforge(e.target.value)} disabled={loading || installing || !group}>
                 {group?.versions.map((v, i) => (
                   <option key={v.version} value={v.version}>
                     {v.version}
-                    {i === 0 ? ' (mais recente)' : ''}
+                    {i === 0 ? ` (${t('versions.latest')})` : ''}
                     {v.beta ? ' · beta' : ''}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field label="Nome da instância">
+            <Field label={t('versions.name')}>
               <TextInput
                 value={name}
                 onChange={(e) => {
@@ -123,20 +125,20 @@ export function Versions() {
               />
             </Field>
             <div className="flex items-end">
-              <Toggle checked={config.showBetas} onChange={(v) => void saveConfig({ showBetas: v })} label="Mostrar versões beta do NeoForge" />
+              <Toggle checked={config.showBetas} onChange={(v) => void saveConfig({ showBetas: v })} label={t('versions.betas')} />
             </div>
           </div>
           <div className="mt-4 space-y-3">
             <Button variant="primary" onClick={createAndInstall} disabled={!mc || !neoforge || !name.trim() || installing} busy={installing}>
-              Criar e instalar
+              {t('versions.create')}
             </Button>
             <TaskProgress event={task} />
           </div>
         </Card>
 
-        <Card title="Suas instâncias">
+        <Card title={t('versions.yours')}>
           {instances.length === 0 ? (
-            <p className="text-sm text-muted">Nenhuma instância criada ainda.</p>
+            <p className="text-sm text-muted">{t('versions.none')}</p>
           ) : (
             <ul className="divide-y divide-line">
               {instances.map((inst) => {
@@ -146,9 +148,9 @@ export function Versions() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium">{inst.name}</span>
-                        {active && <Badge tone="accent">Ativa</Badge>}
+                        {active && <Badge tone="accent">{t('versions.active')}</Badge>}
                         {inst.origin === 'modpack' && <Badge tone="neutral">Modpack</Badge>}
-                        {!inst.installed && <Badge tone="warn">Não instalada</Badge>}
+                        {!inst.installed && <Badge tone="warn">{t('versions.notInstalled')}</Badge>}
                       </div>
                       <div className="text-xs text-muted">
                         Minecraft {inst.minecraft} · NeoForge {inst.neoforge}
@@ -157,22 +159,22 @@ export function Versions() {
                     <div className="flex flex-wrap gap-2">
                       {!active && (
                         <Button onClick={() => void saveConfig({ activeInstanceId: inst.id })} disabled={game.running}>
-                          Usar
+                          {t('versions.use')}
                         </Button>
                       )}
                       <Button onClick={() => install(inst.id, inst.name)} disabled={installing}>
-                        {inst.installed ? 'Reparar' : 'Instalar'}
+                        {inst.installed ? t('versions.repair') : t('versions.install')}
                       </Button>
                       <Button variant="ghost" onClick={() => void attempt(() => window.mirai.invoke('app:open', { target: 'instance', instanceId: inst.id }))}>
-                        Abrir pasta
+                        {t('versions.openFolder')}
                       </Button>
                       {confirmDelete === inst.id ? (
                         <>
                           <Button variant="danger" onClick={() => remove(inst.id)}>
-                            Confirmar exclusão
+                            {t('versions.confirmDelete')}
                           </Button>
                           <Button variant="ghost" onClick={() => setConfirmDelete(null)}>
-                            Cancelar
+                            {t('common.cancel')}
                           </Button>
                         </>
                       ) : (
@@ -181,10 +183,10 @@ export function Versions() {
                           disabled={game.running}
                           onClick={() => {
                             setConfirmDelete(inst.id)
-                            notify('info', 'Isto apaga mods, configs e mundos da instância.')
+                            notify('info', t('versions.deleteWarning'))
                           }}
                         >
-                          Remover
+                          {t('modpack.remove')}
                         </Button>
                       )}
                     </div>

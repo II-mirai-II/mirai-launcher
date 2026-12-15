@@ -1,4 +1,5 @@
 import type { JavaRuntimeInfo } from '@shared/types'
+import { t } from './i18n'
 
 /** Lê "openjdk version \"25.0.4.1\" ..." da saída (stderr) de `java -version`. */
 export function parseJavaVersion(output: string): string | null {
@@ -26,7 +27,7 @@ export function pickJava(requiredMajor: number, runtimes: JavaRuntimeInfo[]): Ja
   if (higher) {
     return {
       runtime: higher,
-      warning: `Esta versão do Minecraft foi feita para o Java ${requiredMajor}, mas só há o Java ${higher.major} instalado. Costuma funcionar; se algum mod falhar, instale o Java ${requiredMajor} na aba Versões.`
+      warning: t('java.newerOnly', { required: requiredMajor, installed: higher.major })
     }
   }
   return null

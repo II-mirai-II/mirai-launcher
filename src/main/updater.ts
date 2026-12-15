@@ -6,6 +6,7 @@ import type { UpdateState } from '@shared/types'
 import { activeTasks, emit, errorMessage } from './events'
 import { isGameRunning } from './launch'
 import { dataRoot } from './paths'
+import { t } from './i18n'
 
 /**
  * Atualização automática do próprio launcher (electron-updater + Releases do GitHub, ver electron-builder.yml).
@@ -141,7 +142,7 @@ export async function waitStartupCheck(): Promise<UpdateState> {
 /** Botão "Reiniciar e atualizar" (versão baixada com o launcher em uso). */
 export function installDownloaded(): void {
   if (state.phase !== 'ready') return
-  if (isGameRunning()) throw new Error('Feche o jogo antes de atualizar o launcher.')
+  if (isGameRunning()) throw new Error(t('err.closeGameUpdate'))
   installNow()
 }
 

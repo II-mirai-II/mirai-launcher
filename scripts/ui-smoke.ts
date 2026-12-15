@@ -5,12 +5,14 @@
  *   BUILD_SMOKE=1 npx electron-vite build
  *   SMOKE_DIR=<dados> SHOTS_DIR=<saida> electron out/main/ui-smoke.js
  *
- * Opcionais: SMOKE_GALLERY=1 percorre a galeria do SkinMC (usa a internet); SMOKE_PERF=1 mede os
+ * Opcionais: SMOKE_LANG=en roda a interface em inglês (padrão: o idioma salvo, português na primeira vez);
+ * SMOKE_GALLERY=1 percorre a galeria do SkinMC (usa a internet); SMOKE_PERF=1 mede os
  * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log.
  */
 import { app, BrowserWindow } from 'electron'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -155,13 +157,16 @@ async function perfProbe(win: BrowserWindow): Promise<void> {
   for (const [name, setup, undo] of cases) say(`perf ${name}: ${await measure(setup, undo)}`)
 }
 
-const PAGES = ['Jogar', 'Versões', 'Modpack', 'Personalizar', 'Sessão', 'Configurações', 'Créditos']
+const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
+const L = (key: MessageKey): string => translate(LANG, key)
+const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
 
 void app.whenReady().then(async () => {
   try {
-    const { loadConfig } = await import('../src/main/config')
+    const { loadConfig, updateConfig } = await import('../src/main/config')
     const { registerIpc } = await import('../src/main/ipc')
     await loadConfig()
+    if (process.env.SMOKE_LANG) await updateConfig({ language: LANG })
     registerIpc()
 
     const win = new BrowserWindow({
@@ -176,13 +181,17 @@ void app.whenReady().then(async () => {
     win.webContents.on('render-process-gone', (_e, details) => say(`render-process-gone: ${details.reason}`))
     win.webContents.on('preload-error', (_e, path, err) => say(`preload-error ${path}: ${err.message}`))
 
+    const t0 = Date.now()
     await win.loadFile(join(__dirname, '../renderer/index.html'))
+    // Tempo até a interface sair do carregamento (menu ou boas-vindas na tela).
+    await waitFor(win, `document.querySelectorAll('button').length > 2`, 'interface pronta')
+    say(`interface pronta em ${Date.now() - t0} ms`)
     await wait(1500)
 
     // A primeira abertura mostra as boas-vindas: registra a tela e segue pelo botão de pular.
     const welcome = await win.webContents.executeJavaScript(`
       (() => {
-        const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Pular por enquanto'))
+        const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(L('welcome.skip'))}))
         return Boolean(btn)
       })()
     `)
@@ -190,7 +199,7 @@ void app.whenReady().then(async () => {
       writeFileSync(join(shots, '0-BoasVindas.png'), (await win.webContents.capturePage()).toPNG())
       say('ok: Boas-vindas')
       await win.webContents.executeJavaScript(`
-        [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Pular por enquanto')).click()
+        [...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(L('welcome.skip'))})).click()
       `)
       await wait(1200)
     }
@@ -218,16 +227,16 @@ void app.whenReady().then(async () => {
           win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
         }
         await wait(700)
-        const home = await win.webContents.executeJavaScript(`document.body.textContent.includes('mirai significa')`)
+        const home = await win.webContents.executeJavaScript(`document.body.textContent.includes(${JSON.stringify(L('home.tagline'))})`)
         if (!home) throw new Error(`não voltou ao menu depois de ${PAGES[index - 1]}`)
       }
       await clickButton(label)
-      await wait(label === 'Personalizar' ? 2500 : 1200)
+      await wait(label === L('nav.customize') ? 2500 : 1200)
       const image = await win.webContents.capturePage()
       writeFileSync(join(shots, `${PAGES.indexOf(label) + 1}-${label.normalize('NFD').replace(/[^\w]/g, '')}.png`), image.toPNG())
       say(`ok: ${label}`)
 
-      if (label === 'Personalizar') {
+      if (label === L('nav.customize')) {
         // A prévia segue o mouse como no inventário: simula o cursor à direita e acima do personagem.
         await win.webContents.executeJavaScript(`
           (() => {

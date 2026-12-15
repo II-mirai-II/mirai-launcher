@@ -4,8 +4,10 @@ import { PRESET } from '@shared/preset'
 import type { SessionTestResult } from '@shared/types'
 import logo from '../assets/logo.png'
 import { CapePicker, ModelPicker, TextureActions, useSkinModel, useTextures } from '../components/Appearance'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { SkinPreview } from '../components/SkinPreview'
 import { Badge, Button, Card, Field, TextInput } from '../components/ui'
+import { useT } from '../i18n'
 import { useStore } from '../store'
 
 /** Primeira abertura: nick (obrigatório), skin e capa (opcionais) e, se o grupo tiver sessão com senha, a senha. */
@@ -17,6 +19,7 @@ export function Welcome() {
   const setPage = useStore((s) => s.setPage)
   const { model, setModel, applyDetected } = useSkinModel()
   const textures = useTextures(applyDetected)
+  const t = useT()
 
   const sessionAddress = PRESET?.sessionAddress ?? null
   // O nick gerado na instalação ("Dev1234") não conta como escolha.
@@ -76,7 +79,8 @@ export function Welcome() {
 
   return (
     // my-auto centraliza quando cabe e deixa rolar normalmente quando a janela é baixa.
-    <div className="flex h-full flex-col overflow-y-auto px-8 py-6">
+    <div className="relative flex h-full flex-col overflow-y-auto px-8 py-6">
+      <LanguageSwitcher className="animate-rise absolute top-5 right-5 z-20" />
       <div className="mx-auto my-auto w-full max-w-[880px]">
         <div className="animate-rise mb-6 flex flex-col items-center text-center">
           <div className="animate-float relative mb-3">
@@ -84,37 +88,37 @@ export function Welcome() {
             <img src={logo} alt="" className="relative h-16 w-16" draggable={false} />
           </div>
           <h1 className="text-3xl font-bold tracking-tight">
-            Bem-vindo ao <span className="bg-gradient-to-r from-[#b3a8ff] via-accent to-teal bg-clip-text text-transparent">Mirai Launcher</span>
+            {t.rich('welcome.title', { app: <span className="bg-gradient-to-r from-[#b3a8ff] via-accent to-teal bg-clip-text text-transparent">Mirai Launcher</span> })}
           </h1>
-          <p className="mt-2 text-sm text-muted">Escolha como você vai aparecer no jogo. Skin e capa são opcionais e podem ser trocadas depois.</p>
+          <p className="mt-2 text-sm text-muted">{t('welcome.subtitle')}</p>
         </div>
 
         <div className="animate-rise grid gap-5 md:grid-cols-[300px_1fr]" style={{ animationDelay: '120ms' }}>
           <Card className="flex flex-col items-center justify-center">
-            <SkinPreview skin={textures.skin} cape={textures.cape} model={model} nickname={nickname || 'Jogador'} width={250} height={310} />
+            <SkinPreview skin={textures.skin} cape={textures.cape} model={model} nickname={nickname || t('common.player')} width={250} height={310} />
           </Card>
 
           <Card className="p-6">
             <div className="space-y-5">
-              <Field label="Seu nick no jogo" hint="3 a 16 letras, números ou _. É como os outros jogadores vão te ver.">
+              <Field label={t('welcome.nickLabel')} hint={t('welcome.nickHint')}>
                 <TextInput value={nickname} maxLength={16} autoFocus onChange={(e) => setNickname(e.target.value)} placeholder="Steve" />
               </Field>
 
               <div>
-                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Skin (opcional, PNG 64×64)</span>
+                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('welcome.skinLabel')}</span>
                 <div className="space-y-2">
                   <ModelPicker model={model} onChange={setModel} />
-                  <TextureActions has={Boolean(textures.skin)} onPick={() => void textures.pickSkin()} onRemove={() => void textures.removeSkin()} removeLabel="Remover skin" />
+                  <TextureActions has={Boolean(textures.skin)} onPick={() => void textures.pickSkin()} onRemove={() => void textures.removeSkin()} removeLabel={t('appearance.removeSkin')} />
                 </div>
               </div>
 
               <div>
-                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Capa</span>
+                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('appearance.cape')}</span>
                 <CapePicker source={textures.capeSource} onBuiltIn={(c) => void textures.useBuiltInCape(c)} onPick={() => void textures.pickCape()} />
               </div>
 
               {showPassword && (
-                <Field label="Senha do servidor do grupo" hint="Peça ao dono do servidor.">
+                <Field label={t('welcome.passwordLabel')} hint={t('welcome.passwordHint')}>
                   <TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
                 </Field>
               )}
@@ -123,14 +127,14 @@ export function Welcome() {
             {sessionAddress && (
               <div className="mt-4 text-xs">
                 {probing ? (
-                  <span className="text-muted">Procurando o servidor do grupo...</span>
+                  <span className="text-muted">{t('welcome.probing')}</span>
                 ) : reachable ? (
-                  <Badge tone="ok">Servidor do grupo encontrado: {server?.serverName}</Badge>
+                  <Badge tone="ok">{t('welcome.found', { name: server?.serverName ?? '' })}</Badge>
                 ) : (
                   <p className="text-warn">
-                    O servidor do grupo não respondeu agora. Confira se você está conectado à rede do grupo (ex.: Tailscale). Dá para continuar mesmo assim.{' '}
+                    {t('welcome.unreachable')}{' '}
                     <button type="button" className="underline" onClick={() => void probe()}>
-                      Tentar de novo
+                      {t('common.retry')}
                     </button>
                   </p>
                 )}
@@ -141,10 +145,10 @@ export function Welcome() {
 
             <div className="mt-5 flex items-center justify-between gap-3">
               <Button variant="ghost" onClick={() => void finish()} disabled={busy}>
-                Pular por enquanto
+                {t('welcome.skip')}
               </Button>
               <Button variant="primary" data-sfx="play" className="px-8" onClick={() => void start()} busy={busy} disabled={!nickValid || passwordMissing || probing}>
-                Começar
+                {t('welcome.start')}
               </Button>
             </div>
           </Card>

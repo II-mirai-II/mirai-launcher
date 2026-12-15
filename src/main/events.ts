@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron'
 import type { EventChannel, IpcEventMap } from '@shared/ipc'
 import type { ProgressEvent, TaskKind } from '@shared/types'
+import { t } from './i18n'
 
 type Tap = (channel: EventChannel, payload: unknown) => void
 const taps: Tap[] = []
@@ -30,7 +31,7 @@ export function finishTask(kind: TaskKind, error?: unknown): void {
   const event: ProgressEvent = {
     kind,
     stage: error ? 'error' : 'done',
-    message: error ? errorMessage(error) : 'Concluído',
+    message: error ? errorMessage(error) : t('task.done'),
     current: 1,
     total: 1,
     done: true,

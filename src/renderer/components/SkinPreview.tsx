@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { IdleAnimation, SkinViewer, WalkingAnimation, type NameTagObject, type PlayerAnimation } from 'skinview3d'
 import { CanvasTexture, DirectionalLight, NearestFilter, Sprite, SpriteMaterial } from 'three'
+import type { MessageKey } from '@shared/i18n'
 import type { SkinModel } from '@shared/types'
+import { useT } from '../i18n'
 import { useDefaultSkins } from './Appearance'
 import { drawPixelText, PIXEL_FONT_HEIGHT, pixelTextWidth } from './pixelFont'
 
@@ -64,9 +66,9 @@ function pixelNameTag(text: string): Sprite {
 }
 
 type Pose = 'idle' | 'walk'
-const POSES: { id: Pose; label: string; make: () => PlayerAnimation }[] = [
-  { id: 'idle', label: 'Parado', make: () => new IdleAnimation() },
-  { id: 'walk', label: 'Andando', make: () => new WalkingAnimation() }
+const POSES: { id: Pose; label: MessageKey; make: () => PlayerAnimation }[] = [
+  { id: 'idle', label: 'preview.idle', make: () => new IdleAnimation() },
+  { id: 'walk', label: 'preview.walk', make: () => new WalkingAnimation() }
 ]
 
 const DEG = Math.PI / 180
@@ -91,6 +93,7 @@ export function SkinPreview({ skin, cape, model, nickname, width = 280, height =
   const poseRef = useRef<Pose>('idle')
   const [pose, setPose] = useState<Pose>('idle')
   const [elytra, setElytra] = useState(false)
+  const t = useT()
   const defaults = useDefaultSkins()
   // Sem skin própria: Steve ou Alex do jogo, conforme o modelo. Enquanto carrega, não troca nada.
   const fallback = defaults ? ((model === 'slim' ? defaults.slim : defaults.classic) ?? 'placeholder') : null
@@ -215,16 +218,16 @@ export function SkinPreview({ skin, cape, model, nickname, width = 280, height =
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <canvas ref={canvasRef} width={width} height={height} className="cursor-grab rounded-2xl bg-[radial-gradient(ellipse_at_50%_35%,#262b48_0%,#0e1016_75%)] active:cursor-grabbing" title="Arraste para girar · dois cliques para voltar à frente" />
+      <canvas ref={canvasRef} width={width} height={height} className="cursor-grab rounded-2xl bg-[radial-gradient(ellipse_at_50%_35%,#262b48_0%,#0e1016_75%)] active:cursor-grabbing" title={t('preview.dragHint')} />
       <div className="flex flex-wrap justify-center gap-1.5">
         {POSES.map((p) => (
           <button key={p.id} type="button" className={chip(pose === p.id)} onClick={() => setPose(p.id)}>
-            {p.label}
+            {t(p.label)}
           </button>
         ))}
         {cape && (
-          <button type="button" className={chip(elytra)} onClick={() => setElytra((v) => !v)} title="Mostrar a capa como élitro">
-            Élitro
+          <button type="button" className={chip(elytra)} onClick={() => setElytra((v) => !v)} title={t('preview.elytraHint')}>
+            {t('preview.elytra')}
           </button>
         )}
       </div>

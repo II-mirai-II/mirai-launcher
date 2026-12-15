@@ -13,7 +13,8 @@ import {
   setOption,
   setProperties,
   shaderProfileOptions,
-  TIER_LABEL,
+  reasonText,
+  TIER_KEY,
   writeProperties,
   type GraphicsChoice,
   type GraphicsRecord,
@@ -24,6 +25,7 @@ import {
 import type { GraphicsStatus, PackState } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { detectHardware, preferDedicatedGpu } from './hardware'
+import { t } from './i18n'
 import { readZipEntry } from './unzip'
 
 /**
@@ -135,15 +137,15 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         options = r.text
         optionsChanged = true
       }
-      for (const id of r.added) log(`Texture pack ligado: ${id.slice(5)}`)
-      for (const [from, to] of r.renamed) log(`Texture pack atualizado: ${from.slice(5)} -> ${to.slice(5)}`)
+      for (const id of r.added) log(t('log.packOn', { pack: id.slice(5) }))
+      for (const [from, to] of r.renamed) log(t('log.packUpdated', { from: from.slice(5), to: to.slice(5) }))
       if (r.offered.join('\n') !== offered.join('\n')) {
         offered = r.offered
         recordChanged = true
       }
     }
   } catch (err) {
-    log(`⚠ Não consegui ligar os texture packs: ${(err as Error).message}`)
+    log(`⚠ ${t('log.packFailed', { error: (err as Error).message })}`)
   }
 
   // ---- shaders
@@ -154,8 +156,8 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
       const tier = choice === 'auto' ? verdict.tier : choice
       const policy = policyFor(state, tier)
       log(
-        `Gráficos: ${TIER_LABEL[tier]} ${choice === 'auto' ? '(detectado)' : '(escolhido no launcher)'}. ` +
-          `${verdict.reasons.join(' ')} RAM ${Math.round(hw.ramMb / 1024)} GB, ${hw.threads} threads.`
+        `${t(choice === 'auto' ? 'log.graphicsDetected' : 'log.graphicsChosen', { tier: t(TIER_KEY[tier]) })} ` +
+          `${verdict.reasons.map((r) => reasonText(r, t)).join(' ')} RAM ${Math.round(hw.ramMb / 1024)} GB, ${hw.threads} threads.`
       )
       if (policy) {
         const irisPath = join(instanceDir, IRIS_FILE)
@@ -171,11 +173,11 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
           const props = available.includes(policy.shader) ? await readZipEntry(join(shaderDir, policy.shader), 'shaders/shaders.properties') : null
           const values = props ? shaderProfileOptions(props.toString('utf8'), policy.profile) : null
           if (!values) {
-            log(`⚠ Shader ${policy.shader}: perfil ${policy.profile} não encontrado; gráficos mantidos como estão.`)
+            log(`⚠ ${t('log.profileMissing', { shader: policy.shader, profile: policy.profile })}`)
           } else {
             await writeFile(
               join(shaderDir, `${policy.shader}.txt`),
-              writeProperties(values, `Perfil ${policy.profile} escolhido pelo Mirai Launcher (${TIER_LABEL[tier]})`),
+              writeProperties(values, `Perfil ${policy.profile} escolhido pelo Mirai Launcher (${tier})`),
               'utf8'
             )
             await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: policy.shader, enableShaders: String(policy.enabled) }), 'utf8')
@@ -186,7 +188,7 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
               if (rd && optionsPristine && !(current <= rd)) {
                 options = setOption(options, 'renderDistance', String(rd))
                 optionsChanged = true
-                log(`Distância de renderização inicial: ${rd} chunks.`)
+                log(t('log.renderDistance', { chunks: rd }))
               }
               renderDistanceDone = true
             }
@@ -204,7 +206,11 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
             }
             recordChanged = true
             log(
-              `Shader: ${shaderDisplayName(policy.shader)}, perfil ${policy.profile}${policy.enabled ? '' : ' (desligado: liga no jogo se quiser)'} (${plan.reason}).`
+              t(policy.enabled ? 'log.shaderApplied' : 'log.shaderAppliedOff', {
+                shader: shaderDisplayName(policy.shader),
+                profile: policy.profile,
+                why: reasonText(plan.reason, t)
+              })
             )
           }
         } else if (plan.action === 'migrate') {
@@ -218,20 +224,20 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
             customized: true
           }
           recordChanged = true
-          log(`Shader atualizado para ${plan.to}, com os ajustes de antes.`)
+          log(t('log.shaderMigrated', { shader: plan.to }))
         } else {
           if (plan.customized && (!record || !record.customized)) {
             record = { ...(record ?? baseRecord(choice, tier, iris)), customized: true }
             recordChanged = true
           }
-          log(`Shader: ${plan.customized ? 'mantido como o jogador deixou no jogo' : 'sem mudança'} (${plan.reason}).`)
+          log(t(plan.customized ? 'log.shaderKept' : 'log.shaderUnchanged', { why: reasonText(plan.reason, t) }))
         }
       }
       if (args.javaExe && (await preferDedicatedGpu(args.javaExe, verdict)) === 'set') {
-        log('Notebook com dois vídeos: o Windows vai abrir o jogo na placa dedicada.')
+        log(t('log.hybridGpu'))
       }
     } catch (err) {
-      log(`⚠ Não consegui ajustar os gráficos: ${(err as Error).message}`)
+      log(`⚠ ${t('log.graphicsFailed', { error: (err as Error).message })}`)
     }
   }
 

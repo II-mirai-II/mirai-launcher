@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import type { HistoryItem, TextureKind } from '@shared/types'
+import { tNow, useT } from '../i18n'
 import { attempt } from '../store'
 import { PlayerHead } from './Appearance'
 
@@ -45,25 +46,26 @@ export function CapeFront({ src, height = 40 }: { src: string; height?: number }
 
 /** Fileira "Usadas recentemente": clicar abre a prévia, o × tira do histórico. */
 export function HistoryStrip({ kind, items, onPick, onDelete }: { kind: TextureKind; items: HistoryItem[]; onPick: (item: HistoryItem) => void; onDelete: (item: HistoryItem) => void }) {
+  const t = useT()
   if (!items.length) return null
   return (
     <div>
-      <p className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Usadas recentemente</p>
+      <p className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">{t('history.recent')}</p>
       <div className="flex flex-wrap gap-2">
         {items.map((item) => (
           <div key={item.id} className="group relative">
             <button
               type="button"
               onClick={() => onPick(item)}
-              title={`${item.title ?? (kind === 'skin' ? 'Skin' : 'Capa')} · ${new Date(item.addedAt).toLocaleDateString('pt-BR')}`}
+              title={`${item.title ?? (kind === 'skin' ? t('customize.skin') : t('appearance.cape'))} · ${new Date(item.addedAt).toLocaleDateString(t.locale)}`}
               className="flex h-14 w-14 items-center justify-center rounded-xl border border-line bg-bg/60 transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/60"
             >
               {kind === 'skin' ? <PlayerHead src={item.dataUrl} size={36} /> : <CapeFront src={item.dataUrl} height={40} />}
             </button>
             <button
               type="button"
-              aria-label="Tirar do histórico"
-              title="Tirar do histórico"
+              aria-label={t('history.remove')}
+              title={t('history.remove')}
               onClick={() => onDelete(item)}
               className="absolute -top-1.5 -right-1.5 hidden h-5 w-5 items-center justify-center rounded-full border border-line bg-panel2 text-xs leading-none text-muted group-hover:flex hover:text-danger"
             >
@@ -80,7 +82,7 @@ function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''))
-    reader.onerror = () => reject(reader.error ?? new Error('Não foi possível ler o arquivo.'))
+    reader.onerror = () => reject(reader.error ?? new Error(tNow('drop.readFailed')))
     reader.readAsDataURL(file)
   })
 }
@@ -116,7 +118,7 @@ export function DropZone({ label, onFile, children }: { label: string; onFile: (
         const file = e.dataTransfer.files[0]
         if (!file) return
         void attempt(async () => {
-          if (file.size > 1024 * 1024) throw new Error('O arquivo é grande demais (máximo 1 MB).')
+          if (file.size > 1024 * 1024) throw new Error(tNow('drop.tooBig'))
           return onFile(await readAsBase64(file), file.name)
         })
       }}

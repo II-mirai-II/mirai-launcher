@@ -7,6 +7,7 @@ import type { ProgressFn } from './events'
 import { majorOf, parseJavaVersion, pickJava, type JavaChoice } from './java-pick'
 import { paths } from './paths'
 import { extractZip } from './unzip'
+import { t } from './i18n'
 
 interface AdoptiumAsset {
   release_name: string
@@ -29,7 +30,7 @@ export function readJavaVersion(exe: string): Promise<string> {
     execFile(exe, ['-version'], { timeout: 15_000, windowsHide: true }, (err, stdout, stderr) => {
       const version = parseJavaVersion(`${stderr}\n${stdout}`)
       if (version) resolve(version)
-      else reject(err ?? new Error('Não foi possível ler a versão do Java.'))
+      else reject(err ?? new Error(t('err.javaRead')))
     })
   })
 }
@@ -64,12 +65,12 @@ export async function listJavaRuntimes(): Promise<JavaRuntimeInfo[]> {
 
 /** Baixa e instala o JRE Temurin do major pedido em runtime/java-<major>. */
 export async function installJava(major: number, progress: ProgressFn): Promise<JavaRuntimeInfo> {
-  progress('metadata', `Consultando Adoptium (Temurin ${major})...`)
+  progress('metadata', t('progress.adoptium', { major }))
   const url = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse`
   const assets = await fetchJson<AdoptiumAsset[]>(url)
   const pkg = assets[0]?.binary?.package
   if (!pkg?.link || !pkg.checksum) {
-    throw new Error(`O Adoptium não oferece Temurin ${major} para Windows x64.`)
+    throw new Error(t('err.temurin', { major }))
   }
 
   await mkdir(paths.cache(), { recursive: true })
@@ -77,27 +78,27 @@ export async function installJava(major: number, progress: ProgressFn): Promise<
   await downloadFile(pkg.link, zipPath, {
     sha256: pkg.checksum,
     size: pkg.size,
-    onProgress: (received, total) => progress('download', `Baixando Java ${major}...`, received, total)
+    onProgress: (received, total) => progress('download', t('progress.javaDownload', { major }), received, total)
   })
 
   const target = paths.javaDir(major)
   const staging = `${target}.tmp`
   await rm(staging, { recursive: true, force: true })
-  progress('extract', 'Extraindo Java...')
-  await extractZip(zipPath, staging, (done, total) => progress('extract', 'Extraindo Java...', done, total))
+  progress('extract', t('progress.javaExtract'))
+  await extractZip(zipPath, staging, (done, total) => progress('extract', t('progress.javaExtract'), done, total))
 
   // O zip traz uma única pasta raiz (ex.: jdk-25.0.4+1-jre): ela vira o diretório final.
   const roots = await readdir(staging)
-  if (roots.length !== 1) throw new Error('Estrutura inesperada no zip do Java.')
+  if (roots.length !== 1) throw new Error(t('err.javaZip'))
   await rm(target, { recursive: true, force: true })
   await mkdir(paths.runtime(), { recursive: true })
   await rename(join(staging, roots[0]), target)
   await rm(staging, { recursive: true, force: true })
   await rm(zipPath, { force: true })
 
-  progress('verify', 'Verificando instalação...')
+  progress('verify', t('progress.javaVerify'))
   const info = await describeJava(javaExe(major))
-  if (!info) throw new Error('O Java foi extraído, mas não executou. Verifique antivírus ou espaço em disco.')
+  if (!info) throw new Error(t('err.javaBroken'))
   return info
 }
 
@@ -108,11 +109,11 @@ export async function installJava(major: number, progress: ProgressFn): Promise<
 export async function ensureJava(requiredMajor: number, progress: ProgressFn, manualPath?: string): Promise<JavaChoice> {
   if (manualPath) {
     const info = await describeJava(manualPath)
-    if (!info) throw new Error(`O Java configurado na instância não pôde ser executado: ${manualPath}`)
+    if (!info) throw new Error(t('err.javaManual', { path: manualPath }))
     return { runtime: info }
   }
   const choice = pickJava(requiredMajor, await listJavaRuntimes())
   if (choice) return choice
-  progress('java', `Java ${requiredMajor} é necessário e não está instalado. Instalando...`)
+  progress('java', t('progress.javaMissing', { major: requiredMajor }))
   return { runtime: await installJava(requiredMajor, progress) }
 }

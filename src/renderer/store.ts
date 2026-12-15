@@ -15,6 +15,7 @@ import type {
   TaskKind,
   UpdateState
 } from '@shared/types'
+import { tNow } from './i18n'
 import { sfx } from './sound'
 
 export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'session' | 'settings' | 'credits'
@@ -34,6 +35,8 @@ interface State {
   config: AppConfig | null
   instances: InstanceView[]
   java: JavaRuntimeInfo[]
+  /** A lista de Java chega depois da tela liberada; antes disso, "nenhum Java" ainda não quer dizer nada. */
+  javaReady: boolean
   game: GameState
   logs: GameLogLine[]
   tasks: Partial<Record<TaskKind, ProgressEvent>>
@@ -74,6 +77,7 @@ export const useStore = create<State>((set, get) => ({
   config: null,
   instances: [],
   java: [],
+  javaReady: false,
   game: { running: false, instanceId: null, pid: null },
   logs: [],
   tasks: {},
@@ -104,7 +108,7 @@ export const useStore = create<State>((set, get) => ({
 
   refreshConfig: async () => set({ config: await window.mirai.invoke('config:get') }),
   refreshInstances: async () => set({ instances: await window.mirai.invoke('instances:list') }),
-  refreshJava: async () => set({ java: await window.mirai.invoke('java:list') }),
+  refreshJava: async () => set({ java: await window.mirai.invoke('java:list'), javaReady: true }),
   refreshSession: async () => set({ session: await window.mirai.invoke('session:status') }),
 
   checkPackSilently: async () => {
@@ -123,8 +127,8 @@ export const useStore = create<State>((set, get) => ({
   installPack: async () => {
     const res = await attempt(() => window.mirai.invoke('modpack:sync'))
     if (res) {
-      const parts = [`${res.downloaded} baixado(s)`, res.removed > 0 ? `${res.removed} removido(s)` : null].filter(Boolean)
-      get().notify('ok', `Modpack v${res.version} pronto: ${parts.join(', ')}.`)
+      const parts = [tNow('pack.downloaded', { count: res.downloaded }), res.removed > 0 ? tNow('pack.removed', { count: res.removed }) : null].filter(Boolean)
+      get().notify('ok', tNow('pack.ready', { version: res.version, parts: parts.join(', ') }))
     }
     await Promise.all([get().refreshInstances(), get().refreshConfig()])
     await get().checkPackSilently()
@@ -167,26 +171,35 @@ export const useStore = create<State>((set, get) => ({
     window.mirai.on('session:peers', (peers) => set({ peers }))
     window.mirai.on('update:state', (update) => set({ update }))
 
-    // Antes de liberar a tela: se houver launcher novo, a tela de atualização assume daqui.
+    // A tela é liberada com o mínimo (config e instâncias). Ficam para depois, em segundo plano: a lista de Java
+    // (roda "java -version" em cada runtime) e a checagem de atualização do launcher (ida ao GitHub). Antes as duas
+    // seguravam a abertura: 0,4 a 2 s de roda girando, até 10 s com internet ruim.
     try {
-      const update = await window.mirai.invoke('update:startup')
-      set({ update, updateBlocking: update.phase === 'downloading' || update.phase === 'installing' })
-    } catch {
-      // sem atualizador (desenvolvimento) ou falha: segue normal
-    }
-
-    try {
-      const [appInfo, config, instances, java, game] = await Promise.all([
+      const [appInfo, config, instances, game] = await Promise.all([
         window.mirai.invoke('app:info'),
         window.mirai.invoke('config:get'),
         window.mirai.invoke('instances:list'),
-        window.mirai.invoke('java:list'),
         window.mirai.invoke('game:state')
       ])
-      set({ appInfo, config, instances, java, game, ready: true })
-      void get().checkPackSilently()
+      set({ appInfo, config, instances, game, ready: true })
     } catch (err) {
-      get().notify('error', `Falha ao iniciar: ${err instanceof Error ? err.message : err}`)
+      get().notify('error', tNow('app.startFailed', { error: err instanceof Error ? err.message : String(err) }))
+      return
+    }
+    void get().refreshJava()
+    void get().checkPackSilently()
+
+    // Launcher novo achado na abertura: a tela de atualização assume. Se o jogador já começou algo nesse meio
+    // tempo (jogo aberto, download), nada é interrompido: a versão nova fica para quando o launcher fechar.
+    try {
+      const update = await window.mirai.invoke('update:startup')
+      const found = update.phase === 'downloading' || update.phase === 'installing'
+      const s = get()
+      const busy = s.game.running || Object.values(s.tasks).some((t) => t && !t.done)
+      if (found && busy) await window.mirai.invoke('update:skip')
+      set({ update, updateBlocking: found && !busy })
+    } catch {
+      // sem atualizador (desenvolvimento) ou falha: segue normal
     }
   }
 }))

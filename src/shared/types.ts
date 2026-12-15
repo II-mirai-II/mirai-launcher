@@ -1,4 +1,5 @@
-import type { GraphicsChoice, GraphicsTier } from './graphics'
+import type { GraphicsChoice, GraphicsTier, Reason } from './graphics'
+import type { Language } from './i18n'
 
 export type SkinModel = 'classic' | 'slim'
 export type SessionMode = 'solo' | 'host' | 'join'
@@ -49,6 +50,8 @@ export interface AppConfig {
   uiVolume: number
   /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, RAM e processador. */
   graphicsTier: GraphicsChoice
+  /** Idioma da interface (e das mensagens do launcher). Padrão: português. */
+  language: Language
 }
 
 export type ConfigPatch = Partial<Omit<AppConfig, 'session' | 'modpack'>> & {
@@ -317,7 +320,7 @@ export interface AppInfo {
 /** Situação dos gráficos para a tela de configurações. */
 export interface GraphicsStatus {
   hardware: { gpus: string[]; ramMb: number; threads: number; cpu: string } | null
-  detected: { tier: GraphicsTier; reasons: string[]; hybrid: boolean } | null
+  detected: { tier: GraphicsTier; reasons: Reason[]; hybrid: boolean } | null
   choice: GraphicsChoice
   /** O pack ativo traz gráficos automáticos. */
   packHasGraphics: boolean

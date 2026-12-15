@@ -1,11 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { generateArguments, LaunchPrecheck, MinecraftFolder, Version, type LaunchOption } from '@xmcl/core'
+import { syncGameLanguage } from '@shared/game-language'
 import { autoMemoryMb } from '@shared/memory'
 import { offlineUuid } from '@shared/uuid'
+import type { Language } from '@shared/i18n'
 import type { GameState } from '@shared/types'
 import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
@@ -16,6 +18,7 @@ import { ensureJava } from './java'
 import { prepareJavaArgs } from './java-args'
 import { joinServerOptions } from './join'
 import { readPackState } from './modpack'
+import { t } from './i18n'
 import { paths } from './paths'
 import { applySession, registerPlayer } from './session'
 import { readCapePng, readSkinPng } from './skin'
@@ -52,8 +55,8 @@ function pipeLines(source: Readable | null, stream: 'stdout' | 'stderr'): void {
 }
 
 export async function launchGame(instanceId: string, joinServer?: string): Promise<void> {
-  if (current) throw new Error('O jogo já está em execução.')
-  if (launching) throw new Error('O jogo já está sendo aberto.')
+  if (current) throw new Error(t('err.gameRunning'))
+  if (launching) throw new Error(t('err.gameOpening'))
   launching = true
   try {
     await prepareAndSpawn(instanceId, joinServer)
@@ -62,26 +65,42 @@ export async function launchGame(instanceId: string, joinServer?: string): Promi
   }
 }
 
+/** O jogo abre no idioma escolhido no launcher (ver syncGameLanguage). Falhar aqui nunca impede o jogo de abrir. */
+async function applyGameLanguage(gamePath: string, language: Language): Promise<void> {
+  const file = join(gamePath, 'options.txt')
+  try {
+    const current = await readFile(file, 'utf8').catch(() => '')
+    const next = syncGameLanguage(current, language)
+    if (next === null) return
+    await writeFile(file, next, 'utf8')
+    log(t('log.gameLanguage', { lang: readLang(next) }))
+  } catch (err) {
+    log(`⚠ ${t('log.gameLanguageFailed', { error: (err as Error).message })}`)
+  }
+}
+
+const readLang = (options: string): string => /^lang:(.*)$/m.exec(options)?.[1] ?? '?'
+
 async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise<void> {
   await runTask('launch', async (progress) => {
     const cfg = getConfig()
     const inst = await getInstance(instanceId)
     if (!(await isInstalled(inst)) || !inst.versionId) {
-      throw new Error('Esta instância ainda não foi instalada. Instale-a antes de jogar.')
+      throw new Error(t('err.notInstalled'))
     }
 
-    progress('prepare', 'Lendo a versão instalada...')
+    progress('prepare', t('progress.readVersion'))
     const resolved = await Version.parse(paths.minecraft(), inst.versionId)
 
     const java = await ensureJava(resolved.javaVersion.majorVersion, progress, inst.javaPath)
     if (java.warning) log(`⚠ ${java.warning}`)
 
-    progress('authlib', 'Preparando o sistema de skins...')
+    progress('authlib', t('progress.authlib'))
     const authlibJar = await ensureAuthlib(progress)
 
-    progress('session', 'Iniciando a sessão...')
+    progress('session', t('progress.session'))
     const session = await applySession()
-    if (!session.apiRoot) throw new Error('Sessão indisponível.')
+    if (!session.apiRoot) throw new Error(t('err.sessionUnavailable'))
     const player = await registerPlayer(await readSkinPng(), await readCapePng())
 
     const gamePath = paths.instanceDir(inst.id)
@@ -90,15 +109,16 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
     if (inst.origin === 'modpack') {
       const packState = await readPackState(gamePath)
       if (packState?.client) {
-        progress('graphics', 'Ajustando gráficos e texture packs...')
+        progress('graphics', t('progress.graphics'))
         await applyClientDefaults({ instanceDir: gamePath, state: packState, choice: cfg.graphicsTier, minecraft: inst.minecraft, javaExe: java.runtime.path, log })
       }
     }
+    await applyGameLanguage(gamePath, cfg.language)
 
-    progress('launch', `Abrindo o Minecraft ${inst.minecraft} (NeoForge ${inst.neoforge})...`)
+    progress('launch', t('progress.launch', { minecraft: inst.minecraft, neoforge: inst.neoforge }))
     const auto = inst.memoryMb === undefined && cfg.memoryAuto
     const maxMemory = inst.memoryMb ?? (cfg.memoryAuto ? autoMemoryMb(totalmem()) : cfg.memoryMb)
-    log(`Memória do jogo: ${(maxMemory / 1024).toFixed(1)} GB${auto ? ' (automática)' : ''}.`)
+    log(t(auto ? 'log.memoryAuto' : 'log.memory', { gb: (maxMemory / 1024).toFixed(1) }))
     const options: LaunchOption = {
       gamePath,
       resourcePath: paths.minecraft(),
@@ -119,7 +139,7 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
     const args = await generateArguments(options)
     await Promise.all(LaunchPrecheck.DEFAULT_PRECHECKS.map((check) => check(MinecraftFolder.from(paths.minecraft()), resolved, options)))
     const prepared = await prepareJavaArgs(args[0], args.slice(1), join(paths.cache(), 'launch'), inst.id)
-    if (prepared.argfile) log('Linha de comando longa: usando arquivo de argumentos do Java.')
+    if (prepared.argfile) log(t('log.argfile'))
     const child = spawn(args[0], prepared.args, { cwd: gamePath, windowsHide: true })
     if (prepared.argfile) {
       const argfile = prepared.argfile
@@ -130,12 +150,12 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
     currentInstanceId = inst.id
     pipeLines(child.stdout, 'stdout')
     pipeLines(child.stderr, 'stderr')
-    log(`Processo iniciado (PID ${child.pid}). Sessão de skins: ${session.apiRoot}`)
+    log(t('log.started', { pid: child.pid ?? '?', session: session.apiRoot }))
     emit('game:state', gameState())
 
-    child.on('error', (err) => log(`Erro no processo do jogo: ${err.message}`))
+    child.on('error', (err) => log(t('log.processError', { error: err.message })))
     child.on('close', (code) => {
-      log(`O jogo foi encerrado (código ${code ?? 'desconhecido'}).`)
+      log(t('log.exited', { code: code ?? '?' }))
       current = null
       currentInstanceId = null
       emit('game:state', gameState())

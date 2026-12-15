@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import type { ProgressEvent } from '@shared/types'
+import { useT } from '../i18n'
 import { useStore } from '../store'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
@@ -55,16 +56,17 @@ export function Card({ title, subtitle, actions, children, className = '' }: { t
 /** Botão de voltar ao menu inicial (Esc faz o mesmo). */
 export function BackButton() {
   const setPage = useStore((s) => s.setPage)
+  const t = useT()
   return (
     <button
       type="button"
       data-sfx="back"
       onClick={() => setPage('home')}
-      title="Voltar ao menu (Esc)"
+      title={t('nav.backToMenu')}
       className="group inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-panel/80 pr-4 pl-3 text-sm text-muted backdrop-blur-md transition-all duration-200 ease-[var(--ease-out-soft)] hover:-translate-x-0.5 hover:border-accent/60 hover:text-ink active:scale-95"
     >
       <span className="text-base transition-transform duration-200 group-hover:-translate-x-0.5">←</span>
-      Voltar
+      {t('nav.back')}
     </button>
   )
 }

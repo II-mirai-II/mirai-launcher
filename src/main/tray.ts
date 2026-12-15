@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { getConfig } from './config'
 import { tapEvents } from './events'
 import { stopGame } from './launch'
+import { t } from './i18n'
 
 /**
  * Com o jogo aberto, o launcher sai da barra de tarefas e fica só na bandeja do Windows;
@@ -32,12 +33,12 @@ function toTray(win: BrowserWindow): void {
     // Sem ícone não há bandeja: a janela continua visível (escondida, ficaria inacessível).
     if (!icon) return
     tray = new Tray(icon)
-    tray.setToolTip('Mirai Launcher: jogo aberto')
+    tray.setToolTip(t('tray.tooltip'))
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Abrir o launcher', click: () => showWindow(win) },
+        { label: t('tray.open'), click: () => showWindow(win) },
         { type: 'separator' },
-        { label: 'Encerrar o jogo', click: () => stopGame() }
+        { label: t('tray.stop'), click: () => stopGame() }
       ])
     )
     tray.on('click', () => showWindow(win))

@@ -6,6 +6,7 @@ import { USER_AGENT } from './download'
 import { currentTexturePng, pickTexturePng, saveTexture, textureHistory, validateTexture } from './skin'
 import { detectSkinModel } from './skin-model'
 import { isValidId, itemPageUrl, listUrl, parseListing, SKINMC, textureUrl } from './skinmc'
+import { t } from './i18n'
 
 /**
  * Galeria do SkinMC, prévia antes de aplicar e histórico. Toda origem (galeria, arquivo do PC, arrastar,
@@ -83,17 +84,17 @@ export async function listGallery(q: GalleryQuery): Promise<GalleryPage> {
   let html: string
   try {
     const res = await fetch(url, { headers: { 'User-Agent': ua(), Accept: 'text/html' }, signal: AbortSignal.timeout(20_000) })
-    if (!res.ok) throw new GalleryError(`O SkinMC respondeu HTTP ${res.status}. Tente de novo em instantes.`)
+    if (!res.ok) throw new GalleryError(t('err.skinmcHttp', { status: res.status }))
     html = await res.text()
   } catch (err) {
     if (err instanceof GalleryError) throw err
-    throw new GalleryError('Não foi possível acessar o SkinMC. Confira a internet e tente de novo.')
+    throw new GalleryError(t('err.skinmcOffline'))
   }
 
   const page = parseListing(q.kind, html)
   // Página do primeiro resultado sem nenhum card: sem resultado na busca, ou o site mudou o formato.
   if (page.items.length === 0 && !q.search?.trim() && (q.page ?? 1) === 1) {
-    throw new GalleryError('A galeria do SkinMC mudou e o launcher não conseguiu ler a lista. Abra o site no navegador, baixe o PNG e envie o arquivo.')
+    throw new GalleryError(t('err.skinmcChanged'))
   }
   if (listCache.size > 60) listCache.clear()
   listCache.set(url, { at: Date.now(), page })
@@ -103,7 +104,7 @@ export async function listGallery(q: GalleryQuery): Promise<GalleryPage> {
 /** Lê o corpo com teto de tamanho (o PNG de skin/capa tem poucos KB; mais que 1 MB não é textura). */
 async function readLimited(res: Response, limit: number): Promise<Buffer> {
   const declared = Number(res.headers.get('content-length'))
-  if (declared > limit) throw new InvalidSkinError('O arquivo é grande demais para ser skin ou capa.')
+  if (declared > limit) throw new InvalidSkinError(t('err.textureTooBig'))
   const reader = res.body?.getReader()
   if (!reader) return Buffer.alloc(0)
   const chunks: Buffer[] = []
@@ -114,7 +115,7 @@ async function readLimited(res: Response, limit: number): Promise<Buffer> {
     total += value.byteLength
     if (total > limit) {
       await reader.cancel()
-      throw new InvalidSkinError('O arquivo é grande demais para ser skin ou capa.')
+      throw new InvalidSkinError(t('err.textureTooBig'))
     }
     chunks.push(Buffer.from(value))
   }
@@ -122,18 +123,18 @@ async function readLimited(res: Response, limit: number): Promise<Buffer> {
 }
 
 export async function fetchTexture(kind: TextureKind, id: string, title?: string): Promise<TexturePreview> {
-  if (!isValidId(kind, id)) throw new GalleryError('Item da galeria inválido.')
+  if (!isValidId(kind, id)) throw new GalleryError(t('err.galleryItem'))
   const url = textureUrl(kind, id)
   let res: Response
   try {
     res = await fetch(url, { headers: { 'User-Agent': ua() }, redirect: 'follow', signal: AbortSignal.timeout(20_000) })
   } catch {
-    throw new GalleryError('Não foi possível baixar do SkinMC. Confira a internet e tente de novo.')
+    throw new GalleryError(t('err.skinmcDownload'))
   }
-  if (!res.url.startsWith(`${SKINMC}/`)) throw new GalleryError('O SkinMC redirecionou o download para outro site; ele foi ignorado.')
-  if (res.status === 403) throw new GalleryError(`O autor desta ${kind === 'skin' ? 'skin' : 'capa'} não liberou o download.`)
-  if (res.status === 404) throw new GalleryError(`${kind === 'skin' ? 'Skin' : 'Capa'} não encontrada (pode ter sido removida do SkinMC).`)
-  if (!res.ok) throw new GalleryError(`O SkinMC respondeu HTTP ${res.status} ao baixar.`)
+  if (!res.url.startsWith(`${SKINMC}/`)) throw new GalleryError(t('err.skinmcRedirect'))
+  if (res.status === 403) throw new GalleryError(t(kind === 'skin' ? 'err.skinmcNoDownloadSkin' : 'err.skinmcNoDownloadCape'))
+  if (res.status === 404) throw new GalleryError(t(kind === 'skin' ? 'err.skinmcMissingSkin' : 'err.skinmcMissingCape'))
+  if (!res.ok) throw new GalleryError(t('err.skinmcHttpDownload', { status: res.status }))
   const png = await readLimited(res, MAX_SKIN_BYTES)
   return preview(kind, png, { title: title?.slice(0, 120), page: itemPageUrl(kind, id) })
 }
@@ -141,7 +142,7 @@ export async function fetchTexture(kind: TextureKind, id: string, title?: string
 /* ---------------------------------------------------------------- arquivo do PC e arrastar */
 
 export function previewFromBytes(kind: TextureKind, base64: string, name?: string): TexturePreview {
-  if (base64.length > Math.ceil((MAX_SKIN_BYTES * 4) / 3) + 4) throw new InvalidSkinError('O arquivo é grande demais (máximo 1 MB).')
+  if (base64.length > Math.ceil((MAX_SKIN_BYTES * 4) / 3) + 4) throw new InvalidSkinError(t('err.fileTooBig'))
   const png = Buffer.from(base64, 'base64')
   const title = name?.replace(/\.png$/i, '').slice(0, 120) || undefined
   return preview(kind, png, { title })
@@ -156,7 +157,7 @@ export async function previewFromFile(kind: TextureKind): Promise<TexturePreview
 
 export async function applyPreview(token: string): Promise<SkinInfo> {
   const p = pending.take(token)
-  if (!p) throw new Error('A prévia expirou. Escolha a skin ou a capa de novo.')
+  if (!p) throw new Error(t('err.previewExpired'))
   return saveTexture(p.kind, p.png, { title: p.title, page: p.page })
 }
 
@@ -168,14 +169,14 @@ export function discardPreview(token: string): void {
 export async function listHistory(kind: TextureKind): Promise<HistoryItem[]> {
   if (await textureHistory.isNew(kind)) {
     const current = await currentTexturePng(kind)
-    if (current) await textureHistory.add(kind, current, { title: kind === 'skin' ? 'Skin anterior' : 'Capa anterior' }).catch(() => undefined)
+    if (current) await textureHistory.add(kind, current, { title: kind === 'skin' ? t('history.prevSkin') : t('history.prevCape') }).catch(() => undefined)
   }
   return textureHistory.list(kind)
 }
 
 export async function previewFromHistory(kind: TextureKind, id: string): Promise<TexturePreview> {
   const item = await textureHistory.get(kind, id)
-  if (!item) throw new Error('Esse item não está mais no histórico.')
+  if (!item) throw new Error(t('err.historyMissing'))
   return preview(kind, item.png, item.meta)
 }
 

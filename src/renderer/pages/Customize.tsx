@@ -6,9 +6,14 @@ import { Gallery } from '../components/Gallery'
 import { SkinPreview } from '../components/SkinPreview'
 import { DropZone, HistoryStrip, useTextureHistory } from '../components/TextureTools'
 import { Badge, Button, Card, Field, PageHeader, TextInput } from '../components/ui'
+import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
 
-const NAME: Record<TextureKind, string> = { skin: 'Skin', cape: 'Capa' }
+/** Textos que mudam com o tipo (em português, "skin" e "capa" pedem concordância diferente). */
+const BY_KIND = {
+  skin: { updated: 'appearance.skinUpdated', fresh: 'customize.newSkin', use: 'customize.useSkin' },
+  cape: { updated: 'appearance.capeUpdated', fresh: 'customize.newCape', use: 'customize.useCape' }
+} as const satisfies Record<TextureKind, unknown>
 
 export function Customize() {
   const config = useStore((s) => s.config)!
@@ -19,6 +24,7 @@ export function Customize() {
   const textures = useTextures(applyDetected)
   const skinHistory = useTextureHistory('skin')
   const capeHistory = useTextureHistory('cape')
+  const t = useT()
 
   const [nickname, setNickname] = useState(config.nickname)
   const nickValid = isValidNickname(nickname)
@@ -70,7 +76,7 @@ export function Customize() {
     } else {
       void capeHistory.reload()
     }
-    notify('ok', `${NAME[preview.kind]} atualizada.`)
+    notify('ok', t(BY_KIND[preview.kind].updated))
     setPreview(null)
     setPreviewSource(null)
   }
@@ -94,7 +100,7 @@ export function Customize() {
 
   const save = async (): Promise<void> => {
     if (!nickValid) return
-    if (await saveConfig({ nickname })) notify('ok', 'Nickname salvo.')
+    if (await saveConfig({ nickname })) notify('ok', t('customize.nickSaved'))
   }
 
   const shownSkin = preview?.kind === 'skin' ? preview.dataUrl : textures.skin
@@ -103,7 +109,7 @@ export function Customize() {
 
   return (
     <div>
-      <PageHeader title="Personalizar" description="Seu nick, sua skin e sua capa. Jogando com outras pessoas (LAN ou servidor), todos veem a skin e a capa uns dos outros. Mudanças valem na próxima vez que o jogo abrir." />
+      <PageHeader title={t('nav.customize')} description={t('customize.description')} />
 
       <div className="grid items-start gap-5 md:grid-cols-[340px_1fr]">
         <Card className="flex flex-col items-center md:sticky md:top-0">
@@ -111,22 +117,22 @@ export function Customize() {
           {preview && (
             <div className="animate-rise mt-3 w-full space-y-3 border-t border-line/70 pt-3">
               <div className="flex items-center gap-2">
-                <Badge tone="accent">Prévia</Badge>
+                <Badge tone="accent">{t('customize.preview')}</Badge>
                 <span className="truncate text-sm" title={preview.title}>
-                  {preview.title ?? `${NAME[preview.kind]} nova`}
+                  {preview.title ?? t(BY_KIND[preview.kind].fresh)}
                 </span>
               </div>
               {preview.page && (
                 <button type="button" className="text-xs text-muted underline hover:text-ink" onClick={() => void window.mirai.invoke('app:openExternal', preview.page!)}>
-                  Ver no SkinMC (autor e detalhes)
+                  {t('customize.viewOnSkinmc')}
                 </button>
               )}
               <div className="flex gap-2">
                 <Button variant="primary" className="flex-1" busy={applying} onClick={() => void applyPreview()}>
-                  Usar esta {preview.kind === 'skin' ? 'skin' : 'capa'}
+                  {t(BY_KIND[preview.kind].use)}
                 </Button>
                 <Button variant="ghost" onClick={clearPreview} disabled={applying}>
-                  Descartar
+                  {t('customize.discard')}
                 </Button>
               </div>
             </div>
@@ -144,30 +150,30 @@ export function Customize() {
             />
           ) : (
             <>
-              <Card title="Nickname">
-                <Field label="Nickname" hint={nickValid ? 'O mesmo nickname gera sempre o mesmo UUID, em qualquer máquina.' : '3 a 16 caracteres: letras, números e _ (sem espaços).'}>
+              <Card title={t('customize.nickname')}>
+                <Field label={t('customize.nickname')} hint={nickValid ? t('customize.nickHint') : t('customize.nickInvalid')}>
                   <TextInput value={nickname} maxLength={16} onChange={(e) => setNickname(e.target.value)} aria-invalid={!nickValid} />
                 </Field>
                 <div className="mt-3 flex items-center gap-3">
                   <Button variant="primary" onClick={save} disabled={!nickValid || !dirty || gameRunning}>
-                    Salvar nickname
+                    {t('customize.saveNick')}
                   </Button>
-                  {gameRunning && <Badge tone="warn">Feche o jogo para alterar o nickname</Badge>}
+                  {gameRunning && <Badge tone="warn">{t('customize.closeGameForNick')}</Badge>}
                 </div>
               </Card>
 
-              <Card title="Skin" subtitle="Escolha na galeria ou use um arquivo seu: PNG de 64×64 (ou 64×32 no formato antigo), até 1 MB. Dá para arrastar o arquivo para cá. Sem skin, você aparece como o Steve (ou a Alex).">
-                <DropZone label="Solte o PNG para ver a skin no boneco" onFile={(b64, name) => fromDrop('skin', b64, name)}>
+              <Card title={t('customize.skin')} subtitle={t('customize.skinSubtitle')}>
+                <DropZone label={t('customize.dropSkin')} onFile={(b64, name) => fromDrop('skin', b64, name)}>
                   <div className="space-y-4">
                     <ModelPicker model={model} onChange={setModel} />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="primary" onClick={() => setGalleryKind('skin')}>
-                        Galeria de skins
+                        {t('customize.skinGallery')}
                       </Button>
-                      <Button onClick={() => void fromFile('skin')}>{textures.skin ? 'Trocar por arquivo...' : 'Escolher arquivo...'}</Button>
+                      <Button onClick={() => void fromFile('skin')}>{textures.skin ? t('customize.replaceWithFile') : t('appearance.chooseFile')}</Button>
                       {textures.skin && (
                         <Button variant="ghost" onClick={() => void textures.removeSkin()}>
-                          Remover skin
+                          {t('appearance.removeSkin')}
                         </Button>
                       )}
                     </div>
@@ -176,13 +182,13 @@ export function Customize() {
                 </DropZone>
               </Card>
 
-              <Card title="Capa" subtitle="Aparece nas costas e no élitro, para você e para quem joga junto. Arquivo próprio: PNG de 64×32, até 1 MB (dá para arrastar para cá).">
-                <DropZone label="Solte o PNG para ver a capa no boneco" onFile={(b64, name) => fromDrop('cape', b64, name)}>
+              <Card title={t('appearance.cape')} subtitle={t('customize.capeSubtitle')}>
+                <DropZone label={t('customize.dropCape')} onFile={(b64, name) => fromDrop('cape', b64, name)}>
                   <div className="space-y-4">
                     <CapePicker source={textures.capeSource} onBuiltIn={(c) => void textures.useBuiltInCape(c)} onPick={() => void fromFile('cape')} />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="primary" onClick={() => setGalleryKind('cape')}>
-                        Galeria de capas
+                        {t('customize.capeGallery')}
                       </Button>
                     </div>
                     <HistoryStrip kind="cape" items={capeHistory.items} onPick={(i) => void fromHistory('cape', i)} onDelete={(i) => void capeHistory.remove(i.id)} />

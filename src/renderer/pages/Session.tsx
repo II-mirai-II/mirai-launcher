@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { MinecraftNeoForgeGroup } from '@shared/neoforge'
 import { DEFAULT_SESSION_PORT, type DedicatedResult, type SessionMode } from '@shared/types'
 import { Badge, Banner, Button, Card, Field, PageHeader, Select, TaskProgress, TextInput } from '../components/ui'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
 
-const MODES: { id: SessionMode; title: string; text: string }[] = [
-  { id: 'solo', title: 'Solo', text: 'Só você. Sua skin aparece no jogo, sem expor nada na rede. Nada a configurar.' },
-  { id: 'host', title: 'Hospedar na LAN', text: 'Você abre o mundo para LAN e os outros jogadores entram vendo as skins de todos.' },
-  { id: 'join', title: 'Entrar numa sessão', text: 'Use a sessão de outro jogador na LAN ou de um servidor dedicado.' }
+const MODES: { id: SessionMode; title: MessageKey; text: MessageKey }[] = [
+  { id: 'solo', title: 'session.solo', text: 'session.soloText' },
+  { id: 'host', title: 'session.host', text: 'session.hostText' },
+  { id: 'join', title: 'session.join', text: 'session.joinText' }
 ]
 
 export function Session() {
@@ -18,6 +20,7 @@ export function Session() {
   const saveConfig = useStore((s) => s.saveConfig)
   const refreshSession = useStore((s) => s.refreshSession)
   const notify = useStore((s) => s.notify)
+  const t = useT()
 
   const s = config.session
   const [hostName, setHostName] = useState(s.hostName)
@@ -49,7 +52,7 @@ export function Session() {
       const res = await attempt(() => window.mirai.invoke('session:apply'))
       if (res) {
         useStore.setState({ session: res })
-        notify('ok', 'Sessão ativa. Os outros jogadores já podem te encontrar.')
+        notify('ok', t('session.activeToast'))
       }
     }
     setBusy(false)
@@ -63,15 +66,15 @@ export function Session() {
       if (!(await saveConfig({ session: { joinAddress: address, joinPassword: password } }))) return
       const info = await window.mirai.invoke('session:test', { address })
       if (!info.ok) {
-        setJoinResult({ ok: false, text: info.error ?? 'Sem resposta.' })
+        setJoinResult({ ok: false, text: info.error ?? t('session.noResponse') })
         return
       }
       if (info.passwordRequired && !password) {
-        setJoinResult({ ok: false, text: `${info.serverName ?? 'O servidor'} pede senha: preencha o campo Senha.` })
+        setJoinResult({ ok: false, text: t('session.needsPassword', { name: info.serverName ?? t('session.theServer') }) })
         return
       }
       await window.mirai.invoke('session:verify')
-      setJoinResult({ ok: true, text: `Conectado a ${info.serverName ?? address}. Agora é só clicar em Jogar.` })
+      setJoinResult({ ok: true, text: t('session.connected', { name: info.serverName ?? address }) })
       void refreshSession()
     } catch (err) {
       setJoinResult({ ok: false, text: err instanceof Error ? err.message : String(err) })
@@ -84,7 +87,7 @@ export function Session() {
     setJoinAddress(address)
     setJoinResult(null)
     if (!passwordRequired || joinPassword) void connect(address)
-    else setJoinResult({ ok: false, text: 'Este host pede senha: preencha o campo Senha e clique em Conectar.' })
+    else setJoinResult({ ok: false, text: t('session.peerNeedsPassword') })
   }
 
   const hostAddress = status?.running && status.mode === 'host' ? status.apiRoot?.replace('http://', '') : null
@@ -92,15 +95,15 @@ export function Session() {
     if (!hostAddress) return
     try {
       await navigator.clipboard.writeText(hostAddress)
-      notify('ok', 'Endereço copiado.')
+      notify('ok', t('session.copied'))
     } catch {
-      notify('error', 'Não foi possível copiar.')
+      notify('error', t('session.copyFailed'))
     }
   }
 
   return (
     <div>
-      <PageHeader title="Sessão e skins" description="Para todos verem as skins uns dos outros, todos precisam usar o mesmo servidor de sessão. Escolha como você vai jogar." />
+      <PageHeader title={t('session.title')} description={t('session.description')} />
 
       <div className="mb-5 grid gap-3 md:grid-cols-3">
         {MODES.map((m) => (
@@ -111,55 +114,55 @@ export function Session() {
             disabled={game.running}
             className={`rounded-xl border p-4 text-left transition-colors disabled:opacity-60 ${s.mode === m.id ? 'border-accent bg-accent/10' : 'border-line bg-panel hover:border-muted'}`}
           >
-            <span className="block font-semibold">{m.title}</span>
-            <span className="mt-1 block text-xs text-muted">{m.text}</span>
+            <span className="block font-semibold">{t(m.title)}</span>
+            <span className="mt-1 block text-xs text-muted">{t(m.text)}</span>
           </button>
         ))}
       </div>
 
-      {game.running && <Banner tone="warn">O jogo está aberto. Feche-o para mudar a sessão.</Banner>}
+      {game.running && <Banner tone="warn">{t('session.gameOpen')}</Banner>}
 
       {s.mode === 'host' && (
-        <Card title="Hospedar na LAN">
+        <Card title={t('session.host')}>
           <div className="grid gap-4 md:grid-cols-3">
-            <Field label="Nome da sessão">
+            <Field label={t('session.name')}>
               <TextInput value={hostName} maxLength={40} onChange={(e) => setHostName(e.target.value)} />
             </Field>
-            <Field label="Porta">
+            <Field label={t('session.port')}>
               <TextInput value={hostPort} inputMode="numeric" onChange={(e) => setHostPort(e.target.value.replace(/\D/g, ''))} />
             </Field>
-            <Field label="Senha (opcional)">
+            <Field label={t('session.passwordOptional')}>
               <TextInput type="password" value={hostPassword} onChange={(e) => setHostPassword(e.target.value)} autoComplete="off" />
             </Field>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={activateHost} busy={busy} disabled={game.running || !hostPort}>
-              {hostAddress ? 'Salvar' : 'Ativar sessão'}
+              {hostAddress ? t('common.save') : t('session.activate')}
             </Button>
             {hostAddress && (
               <>
-                <Badge tone="ok">Ativa em {hostAddress}</Badge>
+                <Badge tone="ok">{t('session.activeAt', { address: hostAddress })}</Badge>
                 <Button variant="ghost" onClick={() => void copyHostAddress()}>
-                  Copiar endereço
+                  {t('session.copyAddress')}
                 </Button>
               </>
             )}
           </div>
-          {status && status.lanAddresses.length === 0 && <p className="mt-3 text-xs text-warn">Nenhuma rede local detectada. Conecte-se a uma rede para os outros te encontrarem.</p>}
+          {status && status.lanAddresses.length === 0 && <p className="mt-3 text-xs text-warn">{t('session.noLan')}</p>}
           <ol className="mt-5 list-decimal space-y-1 pl-5 text-xs text-muted">
-            <li>Ative a sessão e clique em Jogar. No jogo, abra um mundo e use “Abrir para LAN”.</li>
-            <li>Os outros escolhem “Entrar numa sessão” e clicam em você na lista (ou digitam o endereço acima).</li>
-            <li>Na primeira vez, o Windows pede permissão no firewall: permita para redes privadas.</li>
+            <li>{t('session.hostStep1')}</li>
+            <li>{t('session.hostStep2')}</li>
+            <li>{t('session.hostStep3')}</li>
           </ol>
         </Card>
       )}
 
       {s.mode === 'join' && (
-        <Card title="Entrar numa sessão">
+        <Card title={t('session.join')}>
           <div className="mb-4">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Encontrados na LAN</span>
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('session.foundOnLan')}</span>
             {peers.length === 0 ? (
-              <p className="text-sm text-muted">Procurando... Ninguém hospedando na sua rede agora.</p>
+              <p className="text-sm text-muted">{t('session.searching')}</p>
             ) : (
               <ul className="space-y-2">
                 {peers.map((p) => (
@@ -167,16 +170,16 @@ export function Session() {
                     <div>
                       <span className="font-medium">{p.name}</span>
                       <span className="ml-2 text-xs text-muted">
-                        de {p.hostNick} · {p.address}:{p.port}
+                        {t('session.peerBy', { nick: p.hostNick, address: `${p.address}:${p.port}` })}
                       </span>
                       {p.passwordRequired && (
                         <span className="ml-2">
-                          <Badge tone="warn">Senha</Badge>
+                          <Badge tone="warn">{t('session.password')}</Badge>
                         </span>
                       )}
                     </div>
                     <Button onClick={() => connectToPeer(`${p.address}:${p.port}`, p.passwordRequired)} disabled={busy || game.running}>
-                      Conectar
+                      {t('session.connect')}
                     </Button>
                   </li>
                 ))}
@@ -185,7 +188,7 @@ export function Session() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-[1fr_220px]">
-            <Field label="Endereço do servidor de sessão" hint={`host:porta (a porta padrão é ${DEFAULT_SESSION_PORT}). Serve para LAN, Tailscale ou servidor dedicado.`}>
+            <Field label={t('session.address')} hint={t('session.addressHint', { port: DEFAULT_SESSION_PORT })}>
               <TextInput
                 value={joinAddress}
                 onChange={(e) => {
@@ -195,14 +198,14 @@ export function Session() {
                 placeholder={`192.168.0.10:${DEFAULT_SESSION_PORT}`}
               />
             </Field>
-            <Field label="Senha (se houver)">
+            <Field label={t('session.passwordIfAny')}>
               <TextInput type="password" value={joinPassword} onChange={(e) => setJoinPassword(e.target.value)} autoComplete="off" />
             </Field>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={() => void connect()} busy={busy} disabled={game.running || !joinAddress.trim()}>
-              Conectar
+              {t('session.connect')}
             </Button>
             {joinResult && <span className={`selectable text-sm ${joinResult.ok ? 'text-ok' : 'text-danger'}`}>{joinResult.text}</span>}
           </div>
@@ -228,6 +231,7 @@ function DedicatedWizard() {
   const [port, setPort] = useState(String(DEFAULT_SESSION_PORT))
   const [result, setResult] = useState<DedicatedResult | null>(null)
   const [open, setOpen] = useState(false)
+  const t = useT()
 
   const busy = Boolean(task && !task.done)
 
@@ -245,23 +249,23 @@ function DedicatedWizard() {
   useEffect(() => setNeoforge(group?.versions[0]?.version ?? ''), [group])
 
   const pickDir = async (): Promise<void> => {
-    const picked = await attempt(() => window.mirai.invoke('dialog:pickDir', { title: 'Pasta do servidor dedicado' }))
+    const picked = await attempt(() => window.mirai.invoke('dialog:pickDir', { title: t('dedicated.pickTitle') }))
     if (picked) setDir(picked)
   }
 
   const create = async (): Promise<void> => {
     setResult(null)
-    const res = await attempt(() => window.mirai.invoke('dedicated:create', { dir, minecraft: mc, neoforge, sessionHost: host.trim(), sessionPort: Number(port) }), 'Servidor dedicado criado.')
+    const res = await attempt(() => window.mirai.invoke('dedicated:create', { dir, minecraft: mc, neoforge, sessionHost: host.trim(), sessionPort: Number(port) }), t('dedicated.created'))
     if (res) setResult(res)
   }
 
   return (
     <Card
-      title="Criar servidor dedicado (avançado)"
-      subtitle="Monta numa pasta um servidor NeoForge já integrado ao sistema de skins, para jogar com pessoas fora da sua rede."
+      title={t('dedicated.title')}
+      subtitle={t('dedicated.subtitle')}
       actions={
         <Button variant="ghost" onClick={() => setOpen((o) => !o)}>
-          {open ? 'Ocultar' : 'Configurar'}
+          {open ? t('common.hide') : t('common.configure')}
         </Button>
       }
     >
@@ -269,10 +273,10 @@ function DedicatedWizard() {
         <>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
-              <Field label="Pasta do servidor">
+              <Field label={t('dedicated.folder')}>
                 <div className="flex gap-2">
-                  <TextInput value={dir} readOnly placeholder="Nenhuma pasta escolhida" />
-                  <Button onClick={pickDir}>Escolher...</Button>
+                  <TextInput value={dir} readOnly placeholder={t('dedicated.noFolder')} />
+                  <Button onClick={pickDir}>{t('common.choose')}</Button>
                 </div>
               </Field>
             </div>
@@ -294,34 +298,34 @@ function DedicatedWizard() {
                 ))}
               </Select>
             </Field>
-            <Field label="Endereço público do servidor de sessão" hint="IP ou domínio que os jogadores alcançam (vai dentro das URLs de skin).">
-              <TextInput value={host} onChange={(e) => setHost(e.target.value)} placeholder="meu-servidor.exemplo.com" />
+            <Field label={t('dedicated.publicHost')} hint={t('dedicated.publicHostHint')}>
+              <TextInput value={host} onChange={(e) => setHost(e.target.value)} placeholder={t('dedicated.hostPlaceholder')} />
             </Field>
-            <Field label="Porta do servidor de sessão">
+            <Field label={t('dedicated.sessionPort')}>
               <TextInput value={port} inputMode="numeric" onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} />
             </Field>
           </div>
           <div className="mt-4 space-y-3">
             <Button variant="primary" onClick={create} busy={busy} disabled={!dir || !mc || !neoforge || !host.trim() || !port}>
-              Criar servidor
+              {t('dedicated.create')}
             </Button>
             <TaskProgress event={task} />
           </div>
 
           {result && (
             <div className="selectable mt-4 space-y-2 rounded-lg border border-ok/40 bg-ok/10 p-4 text-sm">
-              <p className="font-medium text-ok">Servidor criado em {result.dir}</p>
+              <p className="font-medium text-ok">{t('dedicated.createdAt', { dir: result.dir })}</p>
               <ol className="list-decimal space-y-2 pl-5 text-xs text-muted">
                 <li>
-                  Leia e aceite o EULA da Mojang (<span className="font-mono">eula.txt</span>, depois de rodar <span className="font-mono">{result.startCommand}</span> uma vez). Essa decisão é sua.
+                  {t.rich('dedicated.step1', { eula: <span className="font-mono">eula.txt</span>, start: <span className="font-mono">{result.startCommand}</span> })}
                 </li>
                 <li>
-                  Inicie o servidor de sessão (requer Node.js 20+): <span className="font-mono text-ink">{result.sessionCommand}</span>, ou use <span className="font-mono">start-session-server.bat</span>.
+                  {t.rich('dedicated.step2', { cmd: <span className="font-mono text-ink">{result.sessionCommand}</span>, bat: <span className="font-mono">start-session-server.bat</span> })}
                 </li>
                 <li>
-                  Inicie o servidor do Minecraft com <span className="font-mono text-ink">{result.startCommand}</span>. Libere as portas {port} (sessão) e 25565 (jogo) no firewall.
+                  {t.rich('dedicated.step3', { start: <span className="font-mono text-ink">{result.startCommand}</span>, port })}
                 </li>
-                <li>Cada jogador: aba Sessão → “Entrar numa sessão”, endereço {host || 'seu-host'}:{port}; depois adiciona o servidor em Multijogador.</li>
+                <li>{t('dedicated.step4', { address: `${host || t('dedicated.yourHost')}:${port}` })}</li>
               </ol>
             </div>
           )}

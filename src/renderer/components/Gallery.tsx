@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GalleryItem, TextureKind } from '@shared/types'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '../i18n'
 import { Button, Card, TextInput } from './ui'
 
-const SORTS: Record<TextureKind, { id: string; label: string }[]> = {
+const SORTS: Record<TextureKind, { id: string; label: MessageKey }[]> = {
   skin: [
-    { id: 'trending', label: 'Em alta' },
-    { id: 'best', label: 'Melhores' },
-    { id: 'newest', label: 'Novas' },
-    { id: 'favorites', label: 'Mais favoritadas' }
+    { id: 'trending', label: 'gallery.sort.trending' },
+    { id: 'best', label: 'gallery.sort.best' },
+    { id: 'newest', label: 'gallery.sort.newest' },
+    { id: 'favorites', label: 'gallery.sort.favorites' }
   ],
   cape: [
-    { id: 'trending', label: 'Em alta' },
-    { id: 'downloads', label: 'Mais baixadas' },
-    { id: 'newest', label: 'Novas' }
+    { id: 'trending', label: 'gallery.sort.trending' },
+    { id: 'downloads', label: 'gallery.sort.downloads' },
+    { id: 'newest', label: 'gallery.sort.newest' }
   ]
 }
+
+const BY_KIND = {
+  skin: { subtitle: 'gallery.subtitle.skin', search: 'gallery.search.skin', none: 'gallery.none.skin' },
+  cape: { subtitle: 'gallery.subtitle.cape', search: 'gallery.search.cape', none: 'gallery.none.cape' }
+} as const
 
 interface Props {
   kind: TextureKind
@@ -28,11 +35,12 @@ interface Props {
 
 /** Miniatura com um fundo pulsando até a imagem chegar (o SkinMC renderiza na hora e pode demorar). */
 function Thumb({ src }: { src: string }) {
+  const t = useT()
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
   return (
     <div className={`flex h-28 w-full items-center justify-center rounded-lg ${state === 'loading' ? 'animate-pulse bg-panel2/60' : ''}`}>
       {state === 'error' ? (
-        <span className="text-xs text-muted">Sem miniatura</span>
+        <span className="text-xs text-muted">{t('gallery.noThumb')}</span>
       ) : (
         <img
           src={src}
@@ -60,6 +68,7 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
   const [error, setError] = useState<string | null>(null)
   const [picking, setPicking] = useState<string | null>(null)
   const request = useRef(0)
+  const t = useT()
 
   const load = async (nextPage: number): Promise<void> => {
     const id = ++request.current
@@ -103,15 +112,13 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
     }
   }
 
-  const label = kind === 'skin' ? 'skins' : 'capas'
-
   return (
     <Card
-      title="Galeria do SkinMC"
-      subtitle={`Clique numa ${kind === 'skin' ? 'skin' : 'capa'} para ver no boneco. Nada muda até você clicar em Usar.`}
+      title={t('gallery.title')}
+      subtitle={t(BY_KIND[kind].subtitle)}
       actions={
         <Button variant="ghost" onClick={onClose}>
-          Fechar galeria
+          {t('gallery.close')}
         </Button>
       }
     >
@@ -124,7 +131,7 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
               onClick={() => changeKind(k)}
               className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${kind === k ? 'bg-accent/20 text-ink' : 'text-muted hover:text-ink'}`}
             >
-              {k === 'skin' ? 'Skins' : 'Capas'}
+              {k === 'skin' ? t('gallery.tab.skins') : t('gallery.tab.capes')}
             </button>
           ))}
         </div>
@@ -135,8 +142,8 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
             setSearch(input.trim())
           }}
         >
-          <TextInput value={input} onChange={(e) => setInput(e.target.value)} placeholder={`Buscar ${label} pelo nome...`} maxLength={80} className="flex-1" />
-          <Button type="submit">Buscar</Button>
+          <TextInput value={input} onChange={(e) => setInput(e.target.value)} placeholder={t(BY_KIND[kind].search)} maxLength={80} className="flex-1" />
+          <Button type="submit">{t('gallery.searchButton')}</Button>
           {search && (
             <Button
               variant="ghost"
@@ -145,7 +152,7 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
                 setSearch('')
               }}
             >
-              Limpar
+              {t('gallery.clear')}
             </Button>
           )}
         </form>
@@ -158,19 +165,19 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
                 onClick={() => setSort(s.id)}
                 className={`rounded-full border px-3 py-1 text-xs transition-colors ${sort === s.id ? 'border-accent bg-accent/12 text-ink' : 'border-line text-muted hover:text-ink'}`}
               >
-                {s.label}
+                {t(s.label)}
               </button>
             ))}
           </div>
         )}
       </div>
 
-      {search && !loading && !error && items.length === 0 && <p className="py-8 text-center text-sm text-muted">Nenhuma {kind === 'skin' ? 'skin' : 'capa'} encontrada para "{search}".</p>}
+      {search && !loading && !error && items.length === 0 && <p className="py-8 text-center text-sm text-muted">{t(BY_KIND[kind].none, { search })}</p>}
       {error && (
         <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm">
           {error}{' '}
           <button type="button" className="underline" onClick={() => void window.mirai.invoke('app:openExternal', 'https://skinmc.net')}>
-            Abrir o SkinMC no navegador
+            {t('gallery.openSkinmc')}
           </button>
         </div>
       )}
@@ -201,16 +208,18 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
 
       {hasMore && !loading && (
         <div className="mt-4 flex justify-center">
-          <Button onClick={() => void load(page + 1)}>Carregar mais</Button>
+          <Button onClick={() => void load(page + 1)}>{t('gallery.loadMore')}</Button>
         </div>
       )}
 
       <p className="mt-4 text-xs text-muted">
-        Skins e capas da comunidade do{' '}
-        <button type="button" className="underline hover:text-ink" onClick={() => void window.mirai.invoke('app:openExternal', 'https://skinmc.net')}>
-          SkinMC
-        </button>
-        . Os direitos são dos autores; a prévia tem o link para a página de cada um.
+        {t.rich('gallery.credit', {
+          skinmc: (
+            <button type="button" className="underline hover:text-ink" onClick={() => void window.mirai.invoke('app:openExternal', 'https://skinmc.net')}>
+              SkinMC
+            </button>
+          )
+        })}
       </p>
     </Card>
   )

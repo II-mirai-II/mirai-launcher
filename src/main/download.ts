@@ -4,6 +4,7 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { t } from './i18n'
 
 export const USER_AGENT = 'MiraiLauncher'
 
@@ -72,7 +73,7 @@ async function attemptDownload(url: string, dest: string, opts: DownloadOptions)
     })
     if (!res.ok || !res.body) {
       const retryable = res.status === 429 || res.status >= 500
-      throw new DownloadError(`Falha ao baixar ${url} (HTTP ${res.status})`, retryable)
+      throw new DownloadError(t('err.download', { url, status: res.status }), retryable)
     }
     touch()
 
@@ -96,13 +97,13 @@ async function attemptDownload(url: string, dest: string, opts: DownloadOptions)
     try {
       await pipeline(Readable.fromWeb(res.body as never), meter, createWriteStream(part), { signal })
       if (sha256 && sha256.digest('hex') !== opts.sha256!.toLowerCase()) {
-        throw new DownloadError(`Checksum SHA-256 inválido para ${url}`, true)
+        throw new DownloadError(t('err.checksum', { algo: 'SHA-256', url }), true)
       }
       if (sha1 && sha1.digest('hex') !== opts.sha1!.toLowerCase()) {
-        throw new DownloadError(`Checksum SHA-1 inválido para ${url}`, true)
+        throw new DownloadError(t('err.checksum', { algo: 'SHA-1', url }), true)
       }
       if (opts.size && received !== opts.size) {
-        throw new DownloadError(`Tamanho inesperado para ${url} (${received} em vez de ${opts.size})`, true)
+        throw new DownloadError(t('err.size', { url, received, expected: opts.size }), true)
       }
       await rename(part, dest)
     } catch (err) {
@@ -112,7 +113,7 @@ async function attemptDownload(url: string, dest: string, opts: DownloadOptions)
   } catch (err) {
     // Aborto por inatividade (não pelo chamador): vira erro recuperável para o retry tentar de novo.
     if (idle.signal.aborted && !opts.signal?.aborted) {
-      throw new DownloadError(`A conexão ficou parada por ${Math.round(idleMs / 1000)}s ao baixar ${url}`, true)
+      throw new DownloadError(t('err.stalled', { seconds: Math.round(idleMs / 1000), url }), true)
     }
     throw err
   } finally {
@@ -141,7 +142,7 @@ export async function fetchText(url: string, opts: { headers?: Record<string, st
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000)
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...opts.headers }, signal })
-  if (!res.ok) throw new DownloadError(`Falha ao acessar ${url} (HTTP ${res.status})`, res.status >= 500)
+  if (!res.ok) throw new DownloadError(t('err.fetch', { url, status: res.status }), res.status >= 500)
   return res.text()
 }
 

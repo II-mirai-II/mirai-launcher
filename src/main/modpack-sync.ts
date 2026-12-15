@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { PackFile, PackManifest, PackState } from '@shared/types'
 import { planSync, resolveInside, type LocalFile } from './modpack-core'
+import { t } from './i18n'
 
 export interface SyncArgs {
   manifest: PackManifest
@@ -137,7 +138,7 @@ export async function generateManifest(
       if (!info.isFile()) continue
       files.push({ path: name, sha1: await sha1Of(join(dir, name)), size: info.size, overwrite: false })
     } catch {
-      warnings.push(`"${name}" não foi encontrado na pasta e ficou fora do manifesto.`)
+      warnings.push(t('manifest.warnMissing', { name }))
     }
   }
   for (const folder of folders) {
@@ -150,7 +151,7 @@ export async function generateManifest(
       const full = join(dir, path)
       const info = await stat(full)
       if (info.size > GITHUB_FILE_LIMIT) {
-        warnings.push(`"${path}" tem ${(info.size / 1048576).toFixed(0)} MB e passa do limite do GitHub (100 MB). Hospede em um Release e use o campo "url".`)
+        warnings.push(t('manifest.warnTooBig', { path, mb: (info.size / 1048576).toFixed(0) }))
       }
       // Configs de usuário não devem ser sobrescritas a cada atualização.
       const isConfig = path.startsWith('config/') || path.startsWith('defaultconfigs/')

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MinecraftNeoForgeGroup } from '@shared/neoforge'
 import { Badge, Button, Card, Field, PageHeader, Select, TaskProgress, TextInput } from '../components/ui'
+import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
 
 const FOLDER_CHOICES = ['mods', 'config', 'defaultconfigs', 'kubejs', 'resourcepacks', 'scripts']
 const FILE_CHOICES = [
-  { name: 'options.txt', hint: 'teclas, vídeo, som e demais opções do jogo' },
-  { name: 'servers.dat', hint: 'lista de servidores do Multijogador' }
-]
+  { name: 'options.txt', hint: 'modpack.file.options' },
+  { name: 'servers.dat', hint: 'modpack.file.servers' }
+] as const
 
 export function Modpack() {
   const config = useStore((s) => s.config)!
@@ -16,6 +17,7 @@ export function Modpack() {
   const game = useStore((s) => s.game)
   const saveConfig = useStore((s) => s.saveConfig)
   const installPack = useStore((s) => s.installPack)
+  const t = useT()
 
   const savedRepo = config.modpack.repo
   const savedRef = config.modpack.ref
@@ -61,19 +63,19 @@ export function Modpack() {
     await installPack()
   }
 
-  const action = !packCheck ? null : !packCheck.updateAvailable ? 'Reparar arquivos' : packCheck.installedVersion ? 'Atualizar modpack' : 'Instalar modpack'
+  const action = !packCheck ? null : !packCheck.updateAvailable ? t('modpack.repair') : packCheck.installedVersion ? t('modpack.update') : t('modpack.install')
 
   return (
     <div>
-      <PageHeader title="Modpack" description="Instale e mantenha atualizado um modpack publicado no GitHub, para todos jogarem com a mesma base. Seus mods próprios na pasta mods/ nunca são apagados." />
+      <PageHeader title={t('nav.modpack')} description={t('modpack.description')} />
 
       <div className="space-y-5">
-        <Card title="Repositório do GitHub">
+        <Card title={t('modpack.repoCard')}>
           <div className="grid gap-4 md:grid-cols-[1fr_200px]">
-            <Field label="Repositório" hint="dono/repositorio, com um mirai-pack.json na raiz.">
-              <TextInput value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="minha-equipe/meu-modpack" />
+            <Field label={t('modpack.repo')} hint={t('modpack.repoHint')}>
+              <TextInput value={repo} onChange={(e) => setRepo(e.target.value)} placeholder={t('modpack.repoPlaceholder')} />
             </Field>
-            <Field label="Branch ou tag">
+            <Field label={t('modpack.ref')}>
               <TextInput value={ref} onChange={(e) => setRef(e.target.value)} placeholder="main" />
             </Field>
           </div>
@@ -81,21 +83,21 @@ export function Modpack() {
           {repoDirty ? (
             <div className="mt-4 flex gap-2">
               <Button variant="primary" onClick={() => void save()}>
-                Salvar
+                {t('common.save')}
               </Button>
               <Button variant="ghost" onClick={discard}>
-                Descartar
+                {t('customize.discard')}
               </Button>
             </div>
           ) : !savedRepo ? (
-            <p className="mt-4 text-sm text-muted">Nenhum modpack configurado.</p>
+            <p className="mt-4 text-sm text-muted">{t('modpack.none')}</p>
           ) : checking && !packCheck ? (
-            <p className="mt-4 text-sm text-muted">Verificando o repositório...</p>
+            <p className="mt-4 text-sm text-muted">{t('modpack.checking')}</p>
           ) : checkError ? (
             <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
               <span className="selectable text-danger">{checkError}</span>
               <Button variant="ghost" onClick={() => void check()}>
-                Tentar de novo
+                {t('common.retry')}
               </Button>
             </div>
           ) : (
@@ -105,15 +107,15 @@ export function Modpack() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{packCheck.remote.name}</span>
                     <Badge tone="accent">v{packCheck.remote.version}</Badge>
-                    {packCheck.updateAvailable ? <Badge tone="warn">{packCheck.installedVersion ? `Instalada: v${packCheck.installedVersion}` : 'Não instalado'}</Badge> : <Badge tone="ok">Atualizado</Badge>}
+                    {packCheck.updateAvailable ? <Badge tone="warn">{packCheck.installedVersion ? t('modpack.installedVersion', { version: packCheck.installedVersion }) : t('modpack.notInstalled')}</Badge> : <Badge tone="ok">{t('modpack.upToDate')}</Badge>}
                   </div>
                   <p className="mt-1 text-xs text-muted">
-                    Minecraft {packCheck.remote.minecraft} · NeoForge {packCheck.remote.neoforge} · {packCheck.remote.fileCount} arquivos
+                    Minecraft {packCheck.remote.minecraft} · NeoForge {packCheck.remote.neoforge} · {t.plural('modpack.files', packCheck.remote.fileCount)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button variant="ghost" onClick={() => void check()} busy={checking} disabled={syncing}>
-                    Verificar de novo
+                    {t('modpack.checkAgain')}
                   </Button>
                   <Button variant={packCheck.updateAvailable ? 'primary' : 'secondary'} onClick={() => void sync()} busy={syncing} disabled={game.running}>
                     {action}
@@ -124,7 +126,7 @@ export function Modpack() {
           )}
 
           {game.running && savedRepo && (
-            <p className="mt-3 text-xs text-warn">Feche o jogo para instalar ou atualizar o modpack.</p>
+            <p className="mt-3 text-xs text-warn">{t('modpack.closeGame')}</p>
           )}
           <div className="mt-4 space-y-3 empty:hidden">
             <TaskProgress event={task} />
@@ -144,13 +146,14 @@ function PrivateRepoToken() {
   const [token, setToken] = useState('')
   const [hasToken, setHasToken] = useState(false)
   const [open, setOpen] = useState(false)
+  const t = useT()
 
   useEffect(() => {
     void attempt(() => window.mirai.invoke('modpack:token', {})).then((r) => setHasToken(Boolean(r?.hasToken)))
   }, [])
 
   const saveToken = async (value: string): Promise<void> => {
-    const res = await attempt(() => window.mirai.invoke('modpack:token', { token: value }), value ? 'Token salvo (criptografado).' : 'Token removido.')
+    const res = await attempt(() => window.mirai.invoke('modpack:token', { token: value }), value ? t('modpack.tokenSaved') : t('modpack.tokenRemoved'))
     if (res) {
       setHasToken(res.hasToken)
       setToken('')
@@ -162,27 +165,27 @@ function PrivateRepoToken() {
     <div className="mt-4 border-t border-line pt-4">
       {!open ? (
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-          {hasToken ? <Badge tone="ok">Token do GitHub salvo</Badge> : <span>Repositório privado?</span>}
+          {hasToken ? <Badge tone="ok">{t('modpack.tokenSavedBadge')}</Badge> : <span>{t('modpack.privateRepo')}</span>}
           <button type="button" className="text-accent underline" onClick={() => setOpen(true)}>
-            {hasToken ? 'Trocar token' : 'Configurar token de acesso'}
+            {hasToken ? t('modpack.changeToken') : t('modpack.setToken')}
           </button>
           {hasToken && (
             <button type="button" className="text-danger underline" onClick={() => void saveToken('')}>
-              Remover
+              {t('modpack.remove')}
             </button>
           )}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-[1fr_auto]">
-          <Field label="Token do GitHub" hint="Somente leitura (Contents: read). Fica criptografado pelo Windows e só é enviado ao GitHub.">
+          <Field label={t('modpack.token')} hint={t('modpack.tokenHint')}>
             <TextInput type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="ghp_..." autoComplete="off" autoFocus />
           </Field>
           <div className="flex items-end gap-2">
             <Button variant="primary" onClick={() => void saveToken(token)} disabled={!token.trim()}>
-              Salvar token
+              {t('modpack.saveToken')}
             </Button>
             <Button variant="ghost" onClick={() => setOpen(false)}>
-              Cancelar
+              {t('common.cancel')}
             </Button>
           </div>
         </div>
@@ -206,6 +209,7 @@ function ManifestGenerator() {
   const [busy, setBusy] = useState(false)
   const [output, setOutput] = useState<{ path: string; fileCount: number; warnings: string[] } | null>(null)
   const [open, setOpen] = useState(false)
+  const t = useT()
 
   useEffect(() => {
     if (!open) return
@@ -223,7 +227,7 @@ function ManifestGenerator() {
   }, [group])
 
   const pickDir = async (): Promise<void> => {
-    const picked = await attempt(() => window.mirai.invoke('dialog:pickDir', { title: 'Pasta do repositório do modpack' }))
+    const picked = await attempt(() => window.mirai.invoke('dialog:pickDir', { title: t('manifest.pickTitle') }))
     if (!picked) return
     setDir(picked)
     setOutput(null)
@@ -234,7 +238,7 @@ function ManifestGenerator() {
       setVersion(existing.version)
       setMc(existing.minecraft)
       setNeoforge(existing.neoforge)
-      notify('info', 'Manifesto existente carregado. Lembre-se de aumentar a versão antes de gerar.')
+      notify('info', t('manifest.loaded'))
     }
   }
 
@@ -251,11 +255,11 @@ function ManifestGenerator() {
 
   return (
     <Card
-      title="Publicar um modpack (para donos)"
-      subtitle="Gera o mirai-pack.json a partir da pasta do repositório, pronto para enviar ao GitHub."
+      title={t('manifest.title')}
+      subtitle={t('manifest.subtitle')}
       actions={
         <Button variant="ghost" onClick={() => setOpen((o) => !o)}>
-          {open ? 'Ocultar' : 'Abrir'}
+          {open ? t('common.hide') : t('common.open')}
         </Button>
       }
     >
@@ -263,17 +267,17 @@ function ManifestGenerator() {
         <>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
-              <Field label="Pasta do modpack (raiz do repositório)">
+              <Field label={t('manifest.folder')}>
                 <div className="flex gap-2">
-                  <TextInput value={dir} readOnly placeholder="Nenhuma pasta escolhida" />
-                  <Button onClick={pickDir}>Escolher...</Button>
+                  <TextInput value={dir} readOnly placeholder={t('dedicated.noFolder')} />
+                  <Button onClick={pickDir}>{t('common.choose')}</Button>
                 </div>
               </Field>
             </div>
-            <Field label="Nome do modpack">
-              <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Pack da Equipe" />
+            <Field label={t('manifest.name')}>
+              <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder={t('manifest.namePlaceholder')} />
             </Field>
-            <Field label="Versão do modpack" hint="Aumente a cada publicação: os jogadores veem o aviso de atualização.">
+            <Field label={t('manifest.version')} hint={t('manifest.versionHint')}>
               <TextInput value={version} onChange={(e) => setVersion(e.target.value)} />
             </Field>
             <Field label="Minecraft">
@@ -299,7 +303,7 @@ function ManifestGenerator() {
           </div>
 
           <div className="mt-4">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Pastas incluídas</span>
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('manifest.folders')}</span>
             <div className="flex flex-wrap gap-2">
               {FOLDER_CHOICES.map((f) => (
                 <button
@@ -312,47 +316,43 @@ function ManifestGenerator() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted">Arquivos em config/ não sobrescrevem as configurações locais de cada jogador depois da primeira instalação.</p>
+            <p className="mt-2 text-xs text-muted">{t('manifest.foldersHint')}</p>
           </div>
 
           <div className="mt-4">
-            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Arquivos de configurações do jogo</span>
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('manifest.files')}</span>
             <div className="flex flex-wrap gap-2">
               {FILE_CHOICES.map((f) => (
                 <button
                   key={f.name}
                   type="button"
-                  title={f.hint}
+                  title={t(f.hint)}
                   onClick={() => toggleFile(f.name)}
                   className={`rounded-full border px-3 py-1 text-xs transition-colors ${rootFiles.includes(f.name) ? 'border-accent bg-accent/15 text-ink' : 'border-line text-muted hover:border-muted'}`}
                 >
-                  {f.name} <span className="text-muted">· {f.hint}</span>
+                  {f.name} <span className="text-muted">· {t(f.hint)}</span>
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted">
-              Copie o <span className="font-mono">options.txt</span> da pasta da sua instância para a pasta do modpack depois de configurar teclas, vídeo e som. Quem instalar o modpack já recebe tudo pronto; atualizações posteriores não sobrescrevem o que cada jogador mudar.
-            </p>
+            <p className="mt-2 text-xs text-muted">{t.rich('manifest.optionsHint', { file: <span className="font-mono">options.txt</span> })}</p>
           </div>
 
           <div className="mt-5">
             <Button variant="primary" onClick={generate} busy={busy} disabled={!ready}>
-              Gerar mirai-pack.json
+              {t('manifest.generate')}
             </Button>
           </div>
 
           {output && (
             <div className="mt-4 rounded-lg border border-ok/40 bg-ok/10 p-4 text-sm">
-              <p className="font-medium text-ok">Manifesto gerado com {output.fileCount} arquivo(s).</p>
+              <p className="font-medium text-ok">{t('manifest.generated', { count: output.fileCount })}</p>
               <p className="selectable mt-1 break-all text-xs text-muted">{output.path}</p>
               {output.warnings.map((w) => (
                 <p key={w} className="mt-2 text-xs text-warn">
                   ⚠ {w}
                 </p>
               ))}
-              <p className="mt-3 text-xs text-muted">
-                Próximo passo: faça <span className="font-mono text-ink">git add . &amp;&amp; git commit &amp;&amp; git push</span> nessa pasta. Os jogadores só precisam informar o repositório na aba Modpack.
-              </p>
+              <p className="mt-3 text-xs text-muted">{t.rich('manifest.next', { cmd: <span className="font-mono text-ink">git add . &amp;&amp; git commit &amp;&amp; git push</span> })}</p>
             </div>
           )}
         </>

@@ -2,6 +2,8 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import logo from '../assets/logo.png'
 import { PlayerHead, useEffectiveSkin } from '../components/Appearance'
 import { Icon, type IconName } from '../components/Icon'
+import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { useT } from '../i18n'
 import { useStore, type Page } from '../store'
 
 /**
@@ -73,7 +75,7 @@ function CornerButton({ page, icon, label, index }: { page: Page; icon: IconName
   )
 }
 
-const SESSION_LABEL = { solo: 'Solo, só você', host: 'Hospedando na LAN', join: 'Entrando numa sessão' }
+const SESSION_KEY = { solo: 'home.session.solo', host: 'home.session.host', join: 'home.session.join' } as const
 
 export function Home() {
   const config = useStore((s) => s.config)!
@@ -82,6 +84,7 @@ export function Home() {
   const packCheck = useStore((s) => s.packCheck)
   const version = useStore((s) => s.appInfo?.version)
   const setPage = useStore((s) => s.setPage)
+  const t = useT()
 
   const [skin, setSkin] = useState<string | null>(null)
   useEffect(() => {
@@ -99,16 +102,16 @@ export function Home() {
   const play: MenuItem = {
     page: 'play',
     icon: 'play',
-    label: game.running ? 'Jogo aberto' : 'Jogar',
-    detail: game.running ? 'Ver o console ou encerrar' : active ? `${active.name} · NeoForge ${active.neoforge}` : 'Escolha ou crie uma instância'
+    label: game.running ? t('home.gameRunning') : t('nav.play'),
+    detail: game.running ? t('home.gameRunningDetail') : active ? `${active.name} · NeoForge ${active.neoforge}` : t('home.noInstance')
   }
   const items: MenuItem[] = [
-    { page: 'customize', icon: 'user', label: 'Personalizar', detail: 'Nick, skin e capa' },
-    { page: 'session', icon: 'session', label: 'Sessão', detail: SESSION_LABEL[config.session.mode] }
+    { page: 'customize', icon: 'user', label: t('nav.customize'), detail: t('home.customizeDetail') },
+    { page: 'session', icon: 'session', label: t('nav.session'), detail: t(SESSION_KEY[config.session.mode]) }
   ]
   const pair: MenuItem[] = [
-    { page: 'modpack', icon: 'pack', label: 'Modpack', detail: packName ?? (config.modpack.repo ? config.modpack.repo : 'Nenhum') },
-    { page: 'versions', icon: 'versions', label: 'Versões', detail: `${instances.length} instância${instances.length === 1 ? '' : 's'}` }
+    { page: 'modpack', icon: 'pack', label: t('nav.modpack'), detail: packName ?? (config.modpack.repo ? config.modpack.repo : t('home.modpackNone')) },
+    { page: 'versions', icon: 'versions', label: t('nav.versions'), detail: t.plural('home.instances', instances.length) }
   ]
 
   return (
@@ -119,18 +122,19 @@ export function Home() {
           data-sfx="open"
           data-sfx-hover
           onClick={() => setPage('customize')}
-          title="Personalizar"
+          title={t('nav.customize')}
           className="menu-button animate-rise flex items-center gap-3 rounded-full border border-line/80 bg-panel/70 py-1.5 pr-4 pl-1.5 backdrop-blur-md hover:border-accent/60"
         >
           <PlayerHead src={head} size={32} className="rounded-full" />
           <span className="text-left leading-tight">
             <span className="block text-sm font-semibold">{config.nickname}</span>
-            <span className="block text-[11px] text-muted">{game.running ? 'Jogando agora' : 'Pronto para jogar'}</span>
+            <span className="block text-[11px] text-muted">{game.running ? t('home.playingNow') : t('home.readyToPlay')}</span>
           </span>
         </button>
         <div className="flex gap-2">
-          <CornerButton page="settings" icon="settings" label="Configurações" index={0} />
-          <CornerButton page="credits" icon="info" label="Créditos" index={1} />
+          <LanguageSwitcher className="animate-rise" style={{ animationDelay: '400ms' }} />
+          <CornerButton page="settings" icon="settings" label={t('nav.settings')} index={1} />
+          <CornerButton page="credits" icon="info" label={t('nav.credits')} index={2} />
         </div>
       </header>
 
@@ -141,7 +145,7 @@ export function Home() {
             <img src={logo} alt="" draggable={false} className="relative h-24 w-24 drop-shadow-[0_10px_24px_rgb(0_0_0/0.5)]" />
           </div>
           <h1 className="bg-gradient-to-r from-[#b3a8ff] via-accent to-teal bg-clip-text text-5xl font-bold tracking-tight text-transparent">Mirai Launcher</h1>
-          <p className="mt-2 text-sm tracking-wide text-muted">未来 · mirai significa “futuro”</p>
+          <p className="mt-2 text-sm tracking-wide text-muted">{t('home.tagline')}</p>
         </div>
 
         <nav className="flex w-full max-w-[420px] flex-col gap-3">
@@ -161,7 +165,7 @@ export function Home() {
                 item={item}
                 index={i + 3}
                 compact
-                badge={item.page === 'modpack' && updateReady ? <span className="h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]" title="Atualização disponível" /> : null}
+                badge={item.page === 'modpack' && updateReady ? <span className="h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]" title={t('home.updateAvailable')} /> : null}
               />
             ))}
           </div>
@@ -179,7 +183,7 @@ export function Home() {
             onClick={() => setPage('modpack')}
             className="animate-rise rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-accent transition-colors hover:bg-accent/20"
           >
-            Modpack {packCheck.installedVersion} → {packCheck.remote.version} disponível
+            {t('home.packUpdate', { from: packCheck.installedVersion ?? '', to: packCheck.remote.version })}
           </button>
         )}
       </footer>

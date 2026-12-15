@@ -1,4 +1,5 @@
 import type { GalleryItem, GalleryQuery, TextureKind } from '@shared/types'
+import { t } from './i18n'
 
 /**
  * Leitura das páginas públicas do SkinMC (https://skinmc.net), fonte da galeria de skins e capas.
@@ -80,7 +81,7 @@ export function parseListing(kind: TextureKind, html: string): { items: GalleryI
     const alt = /<img[^>]*\salt="([^"]*)"/.exec(card)?.[1]
     if (alt === undefined) continue // link solto (menu, coleção), não é um card da lista
     seen.add(id)
-    items.push({ id, title: decode(alt).trim() || 'Sem título', thumb: thumbUrl(kind, id), page: itemPageUrl(kind, id) })
+    items.push({ id, title: decode(alt).trim() || t('gallery.untitled'), thumb: thumbUrl(kind, id), page: itemPageUrl(kind, id) })
   }
   return { items, hasMore: /\srel="next"/.test(html) }
 }

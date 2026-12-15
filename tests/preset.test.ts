@@ -18,6 +18,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     memoryMb: 4096,
     showBetas: false,
     javaMajor: 25,
+    language: 'pt',
     modpack: { repo: '', ref: 'main' },
     session: { mode: 'solo', hostName: 'Sessão', hostPort: 25585, hostPassword: '', joinAddress: '', joinPassword: '' },
     onboarded: false,

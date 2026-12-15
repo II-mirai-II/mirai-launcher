@@ -20,6 +20,7 @@ import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCap
 import { installInstance, listNeoForgeGroups } from './versions'
 import { installDownloaded, skipStartupInstall, waitStartupCheck } from './updater'
 import { applyPreview, deleteFromHistory, discardPreview, fetchTexture, listGallery, listHistory, previewFromBytes, previewFromFile, previewFromHistory } from './textures'
+import { t } from './i18n'
 
 /** Instância de modpack ativa (é nela que os gráficos automáticos valem). */
 async function activePack(): Promise<{ dir: string | null; state: PackState | null }> {
@@ -56,11 +57,11 @@ const handlers: Handlers = {
         dir = paths.skins()
         break
       case 'instance':
-        if (!instanceId) throw new Error('Instância não informada.')
+        if (!instanceId) throw new Error(t('err.noInstance'))
         dir = paths.instanceDir((await getInstance(instanceId)).id)
         break
       case 'logs':
-        if (!instanceId) throw new Error('Instância não informada.')
+        if (!instanceId) throw new Error(t('err.noInstance'))
         dir = join(paths.instanceDir((await getInstance(instanceId)).id), 'logs')
         break
     }
@@ -70,7 +71,7 @@ const handlers: Handlers = {
   },
 
   'app:openExternal': async (url) => {
-    if (!/^https:\/\//i.test(url)) throw new Error('Só links https são permitidos.')
+    if (!/^https:\/\//i.test(url)) throw new Error(t('err.httpsOnly'))
     await shell.openExternal(url)
   },
 
@@ -79,7 +80,7 @@ const handlers: Handlers = {
 
   'java:list': () => listJavaRuntimes(),
   'java:install': ({ major }) => {
-    if (!Number.isInteger(major) || major < 8 || major > 99) throw new Error('Versão de Java inválida.')
+    if (!Number.isInteger(major) || major < 8 || major > 99) throw new Error(t('err.javaVersion'))
     return runTask('java', (progress) => installJava(major, progress))
   },
 
@@ -92,7 +93,7 @@ const handlers: Handlers = {
     return inst
   },
   'instances:delete': async ({ id }) => {
-    if (isGameRunning()) throw new Error('Feche o jogo antes de remover instâncias.')
+    if (isGameRunning()) throw new Error(t('err.closeGameDelete'))
     await deleteInstance(id)
     if (getConfig().activeInstanceId === id) await updateConfig({ activeInstanceId: null })
   },
@@ -122,7 +123,7 @@ const handlers: Handlers = {
 
   'modpack:check': () => checkPack(),
   'modpack:sync': () => {
-    if (isGameRunning()) throw new Error('Feche o jogo antes de atualizar o modpack.')
+    if (isGameRunning()) throw new Error(t('err.closeGamePack'))
     return syncPack()
   },
   'modpack:token': ({ token }) => setGithubToken(token),
@@ -154,7 +155,7 @@ const handlers: Handlers = {
 
   'dedicated:create': (req) => createDedicatedServer(req),
   'dialog:pickDir': async ({ title }) => {
-    const result = await dialog.showOpenDialog({ title: title ?? 'Escolher pasta', properties: ['openDirectory', 'createDirectory'] })
+    const result = await dialog.showOpenDialog({ title: title ?? t('dialog.pickFolder'), properties: ['openDirectory', 'createDirectory'] })
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
   }
 }

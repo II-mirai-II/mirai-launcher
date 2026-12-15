@@ -4,16 +4,30 @@
  * arquivos é src/main/hardware.ts e src/main/graphics.ts.
  */
 
+import type { MessageKey, Params } from './i18n'
+
 export type GraphicsTier = 'forte' | 'medio' | 'fraco' | 'muito-fraco'
 /** O que o jogador escolheu no launcher: "auto" segue a detecção. */
 export type GraphicsChoice = 'auto' | GraphicsTier
 
 export const GRAPHICS_TIERS: GraphicsTier[] = ['forte', 'medio', 'fraco', 'muito-fraco']
-export const TIER_LABEL: Record<GraphicsTier, string> = {
-  forte: 'PC forte',
-  medio: 'PC médio',
-  fraco: 'PC fraco',
-  'muito-fraco': 'PC muito fraco'
+/** Nome de cada faixa na tela (chave de tradução). */
+export const TIER_KEY = {
+  forte: 'tier.forte',
+  medio: 'tier.medio',
+  fraco: 'tier.fraco',
+  'muito-fraco': 'tier.muitoFraco'
+} as const satisfies Record<GraphicsTier, MessageKey>
+
+/** Frase traduzível: `tier`, quando presente, vira o nome traduzido da faixa no parâmetro {tier}. */
+export interface Reason {
+  key: MessageKey
+  params?: Params
+  tier?: GraphicsTier
+}
+
+export function reasonText(r: Reason, tr: (key: MessageKey, params?: Params) => string): string {
+  return tr(r.key, r.tier ? { ...r.params, tier: tr(TIER_KEY[r.tier]) } : r.params)
 }
 const RANK: Record<GraphicsTier, number> = { 'muito-fraco': 0, fraco: 1, medio: 2, forte: 3 }
 const byRank = (r: number): GraphicsTier => GRAPHICS_TIERS.find((t) => RANK[t] === r) ?? 'muito-fraco'
@@ -57,7 +71,7 @@ export interface HardwareVerdict {
   /** Há vídeo integrado e dedicado: o jogo precisa ser mandado para a dedicada. */
   hybrid: boolean
   /** Frases curtas para mostrar ao jogador. */
-  reasons: string[]
+  reasons: Reason[]
 }
 
 /** Adaptadores que não são placa de vídeo de verdade (área de trabalho remota, monitores virtuais, VMs). */
@@ -183,28 +197,28 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
   const verdicts = hw.gpus.filter((g) => !isVirtualAdapter(g.name)).map(classifyGpu)
   const best = verdicts.reduce<GpuVerdict | null>((a, b) => (!a || RANK[b.tier] > RANK[a.tier] || (RANK[b.tier] === RANK[a.tier] && a.integrated && !b.integrated) ? b : a), null)
   const hybrid = verdicts.some((v) => v.integrated) && verdicts.some((v) => !v.integrated)
-  const reasons: string[] = []
+  const reasons: Reason[] = []
 
   if (!best) {
-    reasons.push('Não foi possível identificar a placa de vídeo: shader leve por segurança.')
+    reasons.push({ key: 'hw.noGpu' })
     return { tier: minTier('fraco', ramCap(hw.ramMb, false) ?? 'forte'), gpu: null, hybrid: false, reasons }
   }
 
   let tier = best.tier
-  const vram = best.gpu.vramMb && !best.integrated ? `, ${gb(best.gpu.vramMb)} de vídeo` : ''
-  reasons.push(`Placa de vídeo: ${best.gpu.name}${vram} (${best.integrated ? 'integrada' : 'dedicada'}).`)
+  const gpuParams = { name: best.gpu.name, vram: best.gpu.vramMb ? gb(best.gpu.vramMb) : '' }
+  reasons.push({ key: best.integrated ? 'hw.gpuIntegrated' : best.gpu.vramMb ? 'hw.gpuDedicatedVram' : 'hw.gpuDedicated', params: gpuParams })
 
   const cap = ramCap(hw.ramMb, best.integrated)
   if (cap && RANK[cap] < RANK[tier]) {
     tier = cap
-    reasons.push(`${gb(hw.ramMb)} de RAM${best.integrated ? ' dividida com o vídeo integrado' : ''}: limita a ${TIER_LABEL[cap]}.`)
+    reasons.push({ key: best.integrated ? 'hw.ramSharedCap' : 'hw.ramCap', params: { ram: gb(hw.ramMb) }, tier: cap })
   }
   const cpuCap: GraphicsTier | null = hw.threads <= 2 ? 'muito-fraco' : hw.threads <= 4 ? 'medio' : null
   if (cpuCap && RANK[cpuCap] < RANK[tier]) {
     tier = cpuCap
-    reasons.push(`Processador com ${hw.threads} threads: limita a ${TIER_LABEL[cpuCap]}.`)
+    reasons.push({ key: 'hw.cpuCap', params: { threads: hw.threads }, tier: cpuCap })
   }
-  if (!best.known) reasons.push('Modelo fora da tabela: decidido pela memória de vídeo.')
+  if (!best.known) reasons.push({ key: 'hw.unknownModel' })
   return { tier, gpu: best, hybrid, reasons }
 }
 
@@ -372,8 +386,8 @@ export function userChangedShaders(record: GraphicsRecord, iris: IrisState, txt:
 }
 
 export type ShaderPlan =
-  | { action: 'apply'; reason: string }
-  | { action: 'keep'; reason: string; customized: boolean }
+  | { action: 'apply'; reason: Reason }
+  | { action: 'keep'; reason: Reason; customized: boolean }
   | { action: 'migrate'; from: string; to: string }
 
 export interface ShaderPlanInput {
@@ -400,21 +414,21 @@ export function planShaders(input: ShaderPlanInput): ShaderPlan {
   }
 
   if (!record) {
-    if (!iris) return { action: 'apply', reason: 'primeira configuração' }
+    if (!iris) return { action: 'apply', reason: { key: 'shaderWhy.first' } }
     if (choice === 'auto' && iris.shaderPack !== '') {
-      return migration() ?? { action: 'keep', reason: 'o jogador já tinha escolhido um shader', customized: true }
+      return migration() ?? { action: 'keep', reason: { key: 'shaderWhy.playerHad' }, customized: true }
     }
-    return { action: 'apply', reason: 'primeira configuração' }
+    return { action: 'apply', reason: { key: 'shaderWhy.first' } }
   }
-  if (record.force) return { action: 'apply', reason: 'restaurar o recomendado (pedido no launcher)' }
-  if (record.choice !== choice) return { action: 'apply', reason: 'a escolha mudou no launcher' }
-  if (!iris) return { action: 'apply', reason: 'o iris.properties sumiu' }
+  if (record.force) return { action: 'apply', reason: { key: 'shaderWhy.restore' } }
+  if (record.choice !== choice) return { action: 'apply', reason: { key: 'shaderWhy.choiceChanged' } }
+  if (!iris) return { action: 'apply', reason: { key: 'shaderWhy.irisMissing' } }
 
   const customized = record.customized || userChangedShaders(record, iris, txt)
-  if (customized) return migration() ?? { action: 'keep', reason: 'ajustado pelo jogador no jogo', customized: true }
-  if (record.tier !== tier) return { action: 'apply', reason: `o PC agora é ${TIER_LABEL[tier]}` }
-  if (record.policyKey !== policyKey(policy)) return { action: 'apply', reason: 'o pack mudou o shader ou o perfil' }
-  return { action: 'keep', reason: 'já aplicado', customized: false }
+  if (customized) return migration() ?? { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true }
+  if (record.tier !== tier) return { action: 'apply', reason: { key: 'shaderWhy.tierChanged', tier } }
+  if (record.policyKey !== policyKey(policy)) return { action: 'apply', reason: { key: 'shaderWhy.packChanged' } }
+  return { action: 'keep', reason: { key: 'shaderWhy.applied' }, customized: false }
 }
 
 // ---------------------------------------------------------------- options.txt do Minecraft

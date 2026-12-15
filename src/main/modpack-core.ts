@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
 import { GRAPHICS_TIERS, type GraphicsTier } from '@shared/graphics'
 import type { PackClientDefaults, PackFile, PackGraphicsTier, PackManifest, PackState } from '@shared/types'
+import { t } from './i18n'
 
 /** Funções puras do modpack: validação do manifesto, segurança de caminhos e plano de sincronização. */
 
@@ -20,29 +21,29 @@ export function isSafeRelativePath(path: string): boolean {
 
 /** Resolve `rel` dentro de `base`, garantindo que o resultado não escape. */
 export function resolveInside(base: string, rel: string): string {
-  if (!isSafeRelativePath(rel)) throw new PackError(`Caminho inseguro no manifesto: "${rel}"`)
+  if (!isSafeRelativePath(rel)) throw new PackError(t('err.packUnsafePath', { path: rel }))
   const root = resolve(base)
   const full = resolve(root, rel)
-  if (!full.startsWith(root + sep)) throw new PackError(`Caminho fora da instância: "${rel}"`)
+  if (!full.startsWith(root + sep)) throw new PackError(t('err.packOutside', { path: rel }))
   return full
 }
 
 const SHA1_REGEX = /^[a-f0-9]{40}$/i
 
 function str(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim() === '') throw new PackError(`Manifesto inválido: campo "${field}" ausente ou vazio.`)
+  if (typeof value !== 'string' || value.trim() === '') throw new PackError(t('err.packField', { field }))
   return value.trim()
 }
 
 function parseFile(raw: unknown, index: number): PackFile {
-  if (typeof raw !== 'object' || raw === null) throw new PackError(`Manifesto inválido: files[${index}] não é um objeto.`)
+  if (typeof raw !== 'object' || raw === null) throw new PackError(t('err.packFileEntry', { index }))
   const f = raw as Record<string, unknown>
   const path = str(f.path, `files[${index}].path`)
-  if (!isSafeRelativePath(path)) throw new PackError(`Caminho inseguro no manifesto: "${path}"`)
+  if (!isSafeRelativePath(path)) throw new PackError(t('err.packUnsafePath', { path }))
   const sha1 = str(f.sha1, `files[${index}].sha1`)
-  if (!SHA1_REGEX.test(sha1)) throw new PackError(`SHA-1 inválido para "${path}".`)
+  if (!SHA1_REGEX.test(sha1)) throw new PackError(t('err.packSha1', { path }))
   if (typeof f.size !== 'number' || !Number.isInteger(f.size) || f.size < 0) {
-    throw new PackError(`Tamanho inválido para "${path}".`)
+    throw new PackError(t('err.packSize', { path }))
   }
   const file: PackFile = { path, sha1: sha1.toLowerCase(), size: f.size }
   if (f.url !== undefined) {
@@ -55,16 +56,16 @@ function parseFile(raw: unknown, index: number): PackFile {
 }
 
 export function validatePackManifest(raw: unknown): PackManifest {
-  if (typeof raw !== 'object' || raw === null) throw new PackError('Manifesto inválido: não é um objeto JSON.')
+  if (typeof raw !== 'object' || raw === null) throw new PackError(t('err.packNotObject'))
   const m = raw as Record<string, unknown>
-  if (m.formatVersion !== 1) throw new PackError('Versão de formato do manifesto não suportada (esperado formatVersion: 1).')
-  if (!Array.isArray(m.files)) throw new PackError('Manifesto inválido: "files" deve ser uma lista.')
+  if (m.formatVersion !== 1) throw new PackError(t('err.packFormat'))
+  if (!Array.isArray(m.files)) throw new PackError(t('err.packFiles'))
 
   const files = m.files.map(parseFile)
   const seen = new Set<string>()
   for (const f of files) {
     const key = f.path.toLowerCase() // o Windows não diferencia maiúsculas
-    if (seen.has(key)) throw new PackError(`Caminho duplicado no manifesto: "${f.path}".`)
+    if (seen.has(key)) throw new PackError(t('err.packDuplicate', { path: f.path }))
     seen.add(key)
   }
 

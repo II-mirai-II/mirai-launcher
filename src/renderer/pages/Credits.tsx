@@ -1,47 +1,50 @@
 import { Banner, Button, Card, PageHeader } from '../components/ui'
+import type { MessageKey } from '@shared/i18n'
+import { useT } from '../i18n'
 import { attempt } from '../store'
 
 interface Credit {
   name: string
-  role: string
+  role: MessageKey
   license: string
   url: string
 }
 
 const CREDITS: Credit[] = [
-  { name: 'NeoForge', role: 'Loader de mods usado nas instâncias', license: 'LGPL-2.1', url: 'https://neoforged.net' },
-  { name: 'Eclipse Temurin (Adoptium)', role: 'Java baixado pelo botão “Instalar Java”', license: 'GPL-2.0 com Classpath Exception', url: 'https://adoptium.net' },
-  { name: 'authlib-injector', role: 'Skins em sessões LAN/servidor (baixado em execução, não embutido)', license: 'AGPL-3.0', url: 'https://github.com/yushijinhun/authlib-injector' },
-  { name: 'skinview3d', role: 'Pré-visualização 3D da skin', license: 'MIT', url: 'https://github.com/bs-community/skinview3d' },
-  { name: 'X Minecraft Launcher Core (@xmcl)', role: 'Instalação e execução do Minecraft', license: 'MIT', url: 'https://github.com/Voxelum/minecraft-launcher-core-node' },
-  { name: 'Electron', role: 'Aplicativo desktop', license: 'MIT', url: 'https://www.electronjs.org' },
-  { name: 'React', role: 'Interface', license: 'MIT', url: 'https://react.dev' }
+  { name: 'NeoForge', role: 'credits.neoforge', license: 'LGPL-2.1', url: 'https://neoforged.net' },
+  { name: 'Eclipse Temurin (Adoptium)', role: 'credits.temurin', license: 'GPL-2.0 + Classpath Exception', url: 'https://adoptium.net' },
+  { name: 'authlib-injector', role: 'credits.authlib', license: 'AGPL-3.0', url: 'https://github.com/yushijinhun/authlib-injector' },
+  { name: 'skinview3d', role: 'credits.skinview', license: 'MIT', url: 'https://github.com/bs-community/skinview3d' },
+  { name: 'X Minecraft Launcher Core (@xmcl)', role: 'credits.xmcl', license: 'MIT', url: 'https://github.com/Voxelum/minecraft-launcher-core-node' },
+  { name: 'Electron', role: 'credits.electron', license: 'MIT', url: 'https://www.electronjs.org' },
+  { name: 'React', role: 'credits.react', license: 'MIT', url: 'https://react.dev' }
 ]
 
 export function Credits() {
   const open = (url: string): void => void attempt(() => window.mirai.invoke('app:openExternal', url))
+  const t = useT()
 
   return (
     <div>
-      <PageHeader title="Créditos e aviso legal" />
+      <PageHeader title={t('credits.title')} />
 
       <Banner tone="warn">
-        <strong>Este NÃO é um produto oficial do Minecraft.</strong> O Mirai Launcher é uma ferramenta independente, <strong>não aprovada, não afiliada e não associada à Mojang Studios nem à Microsoft</strong>.
+        {t.rich('credits.disclaimer', { notOfficial: <strong>{t('credits.notOfficial')}</strong>, notAffiliated: <strong>{t('credits.notAffiliated')}</strong> })}
       </Banner>
 
       <div className="space-y-5">
-        <Card title="Software de terceiros" subtitle="Obrigado aos projetos que tornam isto possível.">
+        <Card title={t('credits.thirdParty')} subtitle={t('credits.thanks')}>
           <ul className="divide-y divide-line">
             {CREDITS.map((c) => (
               <li key={c.name} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
                 <div>
                   <div className="font-medium">{c.name}</div>
                   <div className="text-xs text-muted">
-                    {c.role} · {c.license}
+                    {t(c.role)} · {c.license}
                   </div>
                 </div>
                 <Button variant="ghost" onClick={() => open(c.url)}>
-                  Abrir site
+                  {t('credits.openSite')}
                 </Button>
               </li>
             ))}

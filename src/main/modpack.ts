@@ -13,6 +13,7 @@ import { generateManifest, syncPackFiles } from './modpack-sync'
 import { paths } from './paths'
 import { renameServerInFile } from './servers-dat'
 import { installInstance } from './versions'
+import { t } from './i18n'
 
 const STATE_FILE = '.mirai-pack-state.json'
 const GITHUB_HOSTS = new Set(['raw.githubusercontent.com', 'api.github.com'])
@@ -42,7 +43,7 @@ export async function setGithubToken(token?: string): Promise<{ hasToken: boolea
   if (token !== undefined) {
     const trimmed = token.trim()
     if (trimmed && !safeStorage.isEncryptionAvailable()) {
-      throw new Error('A criptografia do sistema não está disponível; o token não pode ser salvo com segurança.')
+      throw new Error(t('err.noEncryption'))
     }
     const secrets = await readSecrets()
     if (trimmed) secrets.githubToken = safeStorage.encryptString(trimmed).toString('base64')
@@ -91,7 +92,7 @@ interface RemoteManifest {
 
 async function fetchRemoteManifest(): Promise<RemoteManifest> {
   const { repo, ref } = getConfig().modpack
-  if (!repo) throw new PackError('Informe o repositório do modpack (dono/repositorio) na aba Modpack.')
+  if (!repo) throw new PackError(t('err.noRepo'))
   const api = API_BASE_URL
   const pin = (api ? await resolveCommitSha(api, repo, ref, { 'User-Agent': USER_AGENT, ...(await headersFor(`${api}/`)) }) : null) ?? ref
   const url = repoRaw(repo, pin, PACK_FILE_NAME)
@@ -99,13 +100,13 @@ async function fetchRemoteManifest(): Promise<RemoteManifest> {
   try {
     text = await fetchText(url, { headers: await headersFor(url) })
   } catch {
-    throw new PackError(`Não foi possível ler ${PACK_FILE_NAME} em ${repo}@${ref}. Confira o repositório, a branch e, se for privado, o token.`)
+    throw new PackError(t('err.packRead', { file: PACK_FILE_NAME, repo, ref }))
   }
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
-    throw new PackError(`${PACK_FILE_NAME} não é um JSON válido.`)
+    throw new PackError(t('err.packJson', { file: PACK_FILE_NAME }))
   }
   return { manifest: validatePackManifest(raw), sha1: sha1Hex(text), repo, ref, pin }
 }
@@ -147,7 +148,7 @@ export async function checkPack(): Promise<PackCheckResult> {
 
 export async function syncPack(): Promise<PackSyncResult> {
   return runTask('modpack', async (progress) => {
-    progress('manifest', 'Lendo o manifesto do modpack...')
+    progress('manifest', t('progress.packManifest'))
     const { manifest, sha1, repo, ref, pin } = await fetchRemoteManifest()
     const id = packInstanceId(repo)
 
@@ -169,12 +170,12 @@ export async function syncPack(): Promise<PackSyncResult> {
 
     const instanceDir = paths.instanceDir(id)
     const previous = await readState(instanceDir)
-    progress('files', 'Comparando arquivos...')
+    progress('files', t('progress.packCompare'))
     const outcome = await syncPackFiles({
       manifest,
       instanceDir,
       previous,
-      onProgress: (done, total, file) => progress('files', `Baixando ${file}`, done, total),
+      onProgress: (done, total, file) => progress('files', t('progress.packDownload', { file }), done, total),
       download: async (file: PackFile, dest) => {
         const url = file.url ?? repoRaw(repo, pin, file.path)
         await downloadFile(url, dest, { sha1: file.sha1, size: file.size, headers: await headersFor(url) })

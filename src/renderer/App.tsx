@@ -10,6 +10,8 @@ import { Session } from './pages/Session'
 import { Settings } from './pages/Settings'
 import { Versions } from './pages/Versions'
 import { Welcome } from './pages/Welcome'
+import { LANGUAGE_LOCALES, setActiveLanguage } from '@shared/i18n'
+import { useLanguage } from './i18n'
 import { installUiSounds, setUiVolume, sfx } from './sound'
 import { useStore, type Page } from './store'
 
@@ -50,6 +52,7 @@ export function App() {
   const setPage = useStore((s) => s.setPage)
   const onboarded = useStore((s) => s.config?.onboarded ?? true)
   const volume = useStore((s) => s.config?.uiVolume)
+  const language = useLanguage()
   const init = useStore((s) => s.init)
   const updating = useStore((s) => s.updateBlocking && !s.updateSkipped && (s.update?.phase === 'downloading' || s.update?.phase === 'installing'))
 
@@ -61,6 +64,11 @@ export function App() {
   useEffect(() => {
     if (volume !== undefined) setUiVolume(volume)
   }, [volume])
+
+  useEffect(() => {
+    document.documentElement.lang = LANGUAGE_LOCALES[language]
+    setActiveLanguage(language)
+  }, [language])
 
   // Esc volta ao menu, como no jogo.
   useEffect(() => {

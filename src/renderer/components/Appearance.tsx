@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DefaultSkins, SkinInfo, SkinModel } from '@shared/types'
+import { tNow, useT } from '../i18n'
 import { attempt, useStore } from '../store'
 import { Button } from './ui'
 
@@ -54,7 +55,7 @@ export function PlayerHead({ src, size = 40, className = '' }: { src: string | n
   return <canvas ref={ref} width={8} height={8} style={{ width: size, height: size, imageRendering: 'pixelated' }} className={`rounded-md bg-panel2 ${className}`} />
 }
 
-const MODEL_LABEL: Record<SkinModel, string> = { classic: 'Clássico (Steve)', slim: 'Slim (Alex)' }
+const MODEL_KEY = { classic: 'appearance.model.classic', slim: 'appearance.model.slim' } as const
 
 /**
  * Modelo da skin salvo na configuração. A troca é gravada na hora (a skin também é), e ao importar
@@ -73,7 +74,7 @@ export function useSkinModel() {
     applyDetected: (detected: SkinModel | null | undefined): void => {
       if (!detected || detected === model) return
       void saveConfig({ skinModel: detected }).then((ok) => {
-        if (ok) notify('info', `Modelo ${MODEL_LABEL[detected]} detectado pela skin e aplicado.`)
+        if (ok) notify('info', tNow('appearance.modelDetected', { model: tNow(MODEL_KEY[detected]) }))
       })
     }
   }
@@ -104,7 +105,7 @@ export function useTextures(onSkinModelDetected?: (model: SkinModel | null | und
       const info = await attempt(() => window.mirai.invoke('skin:import'))
       if (info) {
         setSkin(info.dataUrl)
-        notify('ok', 'Skin atualizada.')
+        notify('ok', tNow('appearance.skinUpdated'))
         onSkinModelDetected?.(info.detectedModel)
       }
     },
@@ -116,7 +117,7 @@ export function useTextures(onSkinModelDetected?: (model: SkinModel | null | und
       const info = await attempt(() => window.mirai.invoke('cape:import'))
       if (info) {
         setCape(info)
-        notify('ok', 'Capa atualizada.')
+        notify('ok', tNow('appearance.capeUpdated'))
       }
     },
     /** Depois de aplicar uma prévia (texture:apply): atualiza o estado sem reler do disco. */
@@ -134,6 +135,7 @@ export function useTextures(onSkinModelDetected?: (model: SkinModel | null | und
 }
 
 export function ModelPicker({ model, onChange }: { model: SkinModel; onChange: (model: SkinModel) => void }) {
+  const t = useT()
   return (
     <div className="flex gap-2">
       {(['classic', 'slim'] as const).map((m) => (
@@ -143,8 +145,8 @@ export function ModelPicker({ model, onChange }: { model: SkinModel; onChange: (
           onClick={() => onChange(m)}
           className={`flex-1 rounded-xl border px-3 py-2.5 text-left text-sm transition-all duration-200 hover:-translate-y-px ${model === m ? 'border-accent bg-accent/12 shadow-[0_0_0_3px_rgb(139_123_255/0.12)]' : 'border-line bg-bg/60 hover:border-muted'}`}
         >
-          <span className="block font-medium">{MODEL_LABEL[m]}</span>
-          <span className="text-xs text-muted">{m === 'classic' ? 'Braços de 4 pixels' : 'Braços de 3 pixels'}</span>
+          <span className="block font-medium">{t(MODEL_KEY[m])}</span>
+          <span className="text-xs text-muted">{m === 'classic' ? t('appearance.arms4') : t('appearance.arms3')}</span>
         </button>
       ))}
     </div>
@@ -153,10 +155,11 @@ export function ModelPicker({ model, onChange }: { model: SkinModel; onChange: (
 
 /** Linha "Escolher arquivo / Remover" de uma textura. */
 export function TextureActions({ has, onPick, onRemove, removeLabel }: { has: boolean; onPick: () => void; onRemove: () => void; removeLabel: string }) {
+  const t = useT()
   return (
     <div className="flex flex-wrap gap-2">
       <Button variant={has ? 'secondary' : 'primary'} onClick={onPick}>
-        {has ? 'Trocar arquivo...' : 'Escolher arquivo...'}
+        {has ? t('appearance.changeFile') : t('appearance.chooseFile')}
       </Button>
       {has && (
         <Button variant="ghost" onClick={onRemove}>
@@ -168,15 +171,16 @@ export function TextureActions({ has, onPick, onRemove, removeLabel }: { has: bo
 }
 
 type CapeChoice = 'mirai' | 'none' | 'custom'
-const CAPE_OPTIONS: { id: CapeChoice; label: string; hint: string }[] = [
-  { id: 'mirai', label: 'Capa Mirai', hint: 'A do launcher' },
-  { id: 'none', label: 'Sem capa', hint: 'Só a skin' },
-  { id: 'custom', label: 'Arquivo próprio', hint: 'PNG 64×32' }
-]
+const CAPE_OPTIONS = [
+  { id: 'mirai', label: 'appearance.cape.mirai', hint: 'appearance.cape.miraiHint' },
+  { id: 'none', label: 'appearance.cape.none', hint: 'appearance.cape.noneHint' },
+  { id: 'custom', label: 'appearance.cape.custom', hint: 'appearance.cape.customHint' }
+] as const satisfies readonly { id: CapeChoice; label: string; hint: string }[]
 
 /** Escolha da capa: a do Mirai (padrão), nenhuma ou um arquivo do jogador. */
 export function CapePicker({ source, onBuiltIn, onPick }: { source: SkinInfo['source']; onBuiltIn: (choice: 'mirai' | 'none') => void; onPick: () => void }) {
   const current: CapeChoice = source ?? 'none'
+  const t = useT()
   return (
     <div className="grid grid-cols-3 gap-2">
       {CAPE_OPTIONS.map((o) => (
@@ -186,8 +190,8 @@ export function CapePicker({ source, onBuiltIn, onPick }: { source: SkinInfo['so
           onClick={() => (o.id === 'custom' ? onPick() : o.id !== current && onBuiltIn(o.id))}
           className={`rounded-xl border px-3 py-2.5 text-left text-sm transition-all duration-200 hover:-translate-y-px ${current === o.id ? 'border-accent bg-accent/12 shadow-[0_0_0_3px_rgb(139_123_255/0.12)]' : 'border-line bg-bg/60 hover:border-muted'}`}
         >
-          <span className="block font-medium">{o.label}</span>
-          <span className="text-xs text-muted">{o.id === 'custom' && current === 'custom' ? 'Trocar arquivo...' : o.hint}</span>
+          <span className="block font-medium">{t(o.label)}</span>
+          <span className="text-xs text-muted">{o.id === 'custom' && current === 'custom' ? t('appearance.changeFile') : t(o.hint)}</span>
         </button>
       ))}
     </div>

@@ -19,6 +19,7 @@ import type { ProgressFn } from './events'
 import { ensureJava } from './java'
 import { saveInstance } from './instances'
 import { paths } from './paths'
+import { t } from './i18n'
 
 const NEOFORGE_VERSIONS_URL = 'https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge'
 const MOJANG_MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
@@ -47,7 +48,7 @@ export async function listNeoForgeGroups(includeBeta: boolean, refresh = false):
     return { groups: groupByMinecraft(data.versions, includeBeta), fromCache: false }
   } catch (err) {
     if (cache) return { groups: groupByMinecraft(cache.versions, includeBeta), fromCache: true }
-    throw new Error(`Não foi possível obter a lista de versões do NeoForge (sem internet?): ${err instanceof Error ? err.message : err}`)
+    throw new Error(t('err.neoforgeList', { error: err instanceof Error ? err.message : String(err) }))
   }
 }
 
@@ -60,7 +61,7 @@ async function getMojangManifest(): Promise<MojangManifest> {
   } catch (err) {
     const cached = await readJsonFile<MojangManifest>(cacheFile)
     if (cached) return cached
-    throw new Error(`Não foi possível obter o manifesto de versões da Mojang: ${err instanceof Error ? err.message : err}`)
+    throw new Error(t('err.mojangManifest', { error: err instanceof Error ? err.message : String(err) }))
   }
 }
 
@@ -84,14 +85,14 @@ async function installFiles(files: InstallFile[], label: string, progress: Progr
 
 /** Libraries + assets de uma versão já resolvida. */
 async function installDependencies(resolved: ResolvedVersion, folder: MinecraftFolder, progress: ProgressFn): Promise<void> {
-  progress('libraries', 'Verificando bibliotecas...')
-  await installFiles(resolveLibraryInstallFiles(resolved.libraries, folder), 'Baixando bibliotecas...', progress)
+  progress('libraries', t('progress.libsCheck'))
+  await installFiles(resolveLibraryInstallFiles(resolved.libraries, folder), t('progress.libsDownload'), progress)
 
-  progress('assets', 'Obtendo índice de assets...')
+  progress('assets', t('progress.assetIndex'))
   await executeInstallManifest(resolveAssetMetadataInstallManifest(resolved, folder), createDefaultNodeInstallRuntime())
   const assetFiles = await resolveAssetObjectInstallFiles(resolved, folder)
   for (const file of assetFiles) file.trustExistingSize = true // evita re-hash de milhares de arquivos
-  await installFiles(assetFiles, 'Baixando assets...', progress)
+  await installFiles(assetFiles, t('progress.assets'), progress)
 }
 
 function neoForgeInstallerUrl(version: string): string {
@@ -102,7 +103,7 @@ function neoForgeInstallerUrl(version: string): string {
 export async function downloadNeoForgeInstaller(neoforge: string, progress: ProgressFn): Promise<string> {
   const installerJar = join(paths.cache(), 'installers', `neoforge-${neoforge}-installer.jar`)
   const url = neoForgeInstallerUrl(neoforge)
-  progress('neoforge', `Baixando instalador do NeoForge ${neoforge}...`)
+  progress('neoforge', t('progress.neoforgeDownload', { version: neoforge }))
   const expectedSha1 = (await fetchText(`${url}.sha1`)).trim().split(/\s+/)[0]
   await ensureFile(url, installerJar, expectedSha1)
   return installerJar
@@ -114,7 +115,7 @@ export async function resolveVanilla(minecraft: string): Promise<ResolvedVersion
   await mkdir(mcDir, { recursive: true })
   const manifest = await getMojangManifest()
   const entry = manifest.versions.find((v) => v.id === minecraft)
-  if (!entry) throw new Error(`O Minecraft ${minecraft} não existe no manifesto da Mojang.`)
+  if (!entry) throw new Error(t('err.mcMissing', { version: minecraft }))
   await ensureFile(entry.url, MinecraftFolder.from(mcDir).getVersionJson(minecraft), entry.sha1)
   return Version.parse(mcDir, minecraft)
 }
@@ -139,7 +140,7 @@ export async function runNeoForgeInstaller(javaPath: string, installerJar: strin
     child.on('error', reject)
     child.on('close', (code) => {
       if (code === 0) resolve()
-      else reject(new Error(`O instalador do NeoForge falhou (código ${code}).\n${tail.trim().split(/\r?\n/).slice(-8).join('\n')}`))
+      else reject(new Error(`${t('err.neoforgeInstaller', { code: String(code) })}\n${tail.trim().split(/\r?\n/).slice(-8).join('\n')}`))
     })
   })
 }
@@ -147,7 +148,7 @@ export async function runNeoForgeInstaller(javaPath: string, installerJar: strin
 /** Encontra a pasta de versão criada pelo instalador do NeoForge. */
 async function findNeoForgeVersionId(mcDir: string, neoforge: string): Promise<string> {
   const found = findNeoForgeVersionDir(await readdir(join(mcDir, 'versions')), neoforge)
-  if (!found) throw new Error(`O NeoForge ${neoforge} foi instalado, mas a pasta de versão não foi encontrada.`)
+  if (!found) throw new Error(t('err.neoforgeFolder', { version: neoforge }))
   return found
 }
 
@@ -161,11 +162,11 @@ export async function installInstance(inst: Instance, progress: ProgressFn): Pro
   await mkdir(mcDir, { recursive: true })
 
   // 1) Minecraft vanilla: json + jar
-  progress('minecraft', 'Obtendo manifesto de versões...')
+  progress('minecraft', t('progress.versionManifest'))
   const vanilla = await resolveVanilla(inst.minecraft)
   const client = vanilla.downloads.client
-  if (!client) throw new Error(`A versão ${inst.minecraft} não possui client.jar.`)
-  progress('minecraft', `Baixando Minecraft ${inst.minecraft}...`)
+  if (!client) throw new Error(t('err.noClientJar', { version: inst.minecraft }))
+  progress('minecraft', t('progress.mcDownload', { version: inst.minecraft }))
   await ensureFile(client.url, folder.getVersionJar(inst.minecraft), client.sha1, client.size)
 
   // 2) Java para rodar o instalador do NeoForge (o exigido pelo Minecraft)
@@ -178,7 +179,7 @@ export async function installInstance(inst: Instance, progress: ProgressFn): Pro
   if ((await hashFile(profiles, 'sha1')) === null) {
     await writeFile(profiles, JSON.stringify({ profiles: {}, version: 3 }), 'utf8')
   }
-  progress('neoforge', 'Executando instalador do NeoForge...')
+  progress('neoforge', t('progress.neoforgeRun'))
   await runNeoForgeInstaller(java.runtime.path, installerJar, ['--installClient', mcDir], mcDir, progress)
   const versionId = await findNeoForgeVersionId(mcDir, inst.neoforge)
 

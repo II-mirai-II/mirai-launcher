@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import type { Instance, InstanceView } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { paths } from './paths'
+import { t } from './i18n'
 
 const ID_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 export function assertValidId(id: string): void {
-  if (!ID_REGEX.test(id)) throw new Error('Identificador de instância inválido.')
+  if (!ID_REGEX.test(id)) throw new Error(t('err.instanceId'))
 }
 
 export function slugify(text: string): string {
@@ -42,7 +43,7 @@ export async function isInstalled(inst: Instance): Promise<boolean> {
 export async function getInstance(id: string): Promise<Instance> {
   assertValidId(id)
   const inst = await readJsonFile<Instance>(instanceFile(id))
-  if (!inst) throw new Error('Instância não encontrada.')
+  if (!inst) throw new Error(t('err.instanceMissing'))
   return inst
 }
 
@@ -87,12 +88,12 @@ export interface CreateInstanceInput {
 
 export async function createInstance(input: CreateInstanceInput): Promise<Instance> {
   const name = input.name.trim()
-  if (!name) throw new Error('Informe um nome para a instância.')
-  if (!input.minecraft || !input.neoforge) throw new Error('Escolha a versão do Minecraft e do NeoForge.')
+  if (!name) throw new Error(t('err.instanceName'))
+  if (!input.minecraft || !input.neoforge) throw new Error(t('err.instanceVersions'))
 
   const id = input.id ?? `${slugify(name)}-${randomBytes(2).toString('hex')}`
   assertValidId(id)
-  if (await exists(instanceFile(id))) throw new Error('Já existe uma instância com esse identificador.')
+  if (await exists(instanceFile(id))) throw new Error(t('err.instanceExists'))
 
   const inst: Instance = {
     id,

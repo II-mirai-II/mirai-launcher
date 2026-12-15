@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { t } from './i18n'
 
 /**
  * servers.dat do Minecraft (NBT sem compressão). Só o necessário para renomear uma entrada: as outras
@@ -108,10 +109,10 @@ function sameServer(a: string, b: string): boolean {
  */
 export function renameServer(data: Buffer, address: string, name: string): Buffer | null {
   const r = new Reader(data)
-  if (r.u8() !== COMPOUND) throw new Error('servers.dat não começa com um compound.')
+  if (r.u8() !== COMPOUND) throw new Error(t('err.serversDat'))
   const rootName = r.str()
   const root = readPayload(r, COMPOUND, 0)
-  if (!('entries' in root)) throw new Error('servers.dat inválido.')
+  if (!('entries' in root)) throw new Error(t('err.serversDat'))
 
   const servers = root.entries.find(([n]) => n.toString('utf8') === 'servers')?.[1]
   if (!servers || !('items' in servers)) return null

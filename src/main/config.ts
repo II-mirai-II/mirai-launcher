@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isGraphicsChoice } from '@shared/graphics'
+import { DEFAULT_LANGUAGE, isLanguage, setActiveLanguage, type Language } from '@shared/i18n'
 import { isValidNickname } from '@shared/nickname'
 import { applyPreset, PRESET } from '@shared/preset'
 import { DEFAULT_SESSION_PORT, type AppConfig, type ConfigPatch } from '@shared/types'
+import { t } from './i18n'
 import { paths } from './paths'
 
 export const DEFAULT_JAVA_MAJOR = 25
@@ -33,7 +35,8 @@ function defaultConfig(): AppConfig {
     trayWhilePlaying: true,
     miraiCape: true,
     uiVolume: 0.3,
-    graphicsTier: 'auto'
+    graphicsTier: 'auto',
+    language: DEFAULT_LANGUAGE
   }
 }
 
@@ -95,12 +98,19 @@ export async function loadConfig(): Promise<AppConfig> {
     PRESET,
     !stored
   )
+  if (!isLanguage(cached.language)) cached.language = DEFAULT_LANGUAGE
+  setActiveLanguage(cached.language)
   if (!stored) await writeJsonAtomic(paths.config(), cached)
   return cached
 }
 
+/** Idioma atual; antes de a config carregar, o padrão. */
+export function currentLanguage(): Language {
+  return cached?.language ?? DEFAULT_LANGUAGE
+}
+
 export function getConfig(): AppConfig {
-  if (!cached) throw new Error('Configuração ainda não carregada.')
+  if (!cached) throw new Error(t('err.configNotLoaded'))
   return cached
 }
 
@@ -118,7 +128,7 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   const next: AppConfig = { ...current, modpack: { ...current.modpack }, session: { ...current.session } }
 
   if (patch.nickname !== undefined) {
-    if (!isValidNickname(patch.nickname)) throw new Error('Nickname inválido: use 3 a 16 letras, números ou _.')
+    if (!isValidNickname(patch.nickname)) throw new Error(t('err.nickname'))
     next.nickname = patch.nickname
   }
   if (patch.skinModel === 'classic' || patch.skinModel === 'slim') next.skinModel = patch.skinModel
@@ -132,18 +142,19 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
   if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
   if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
+  if (isLanguage(patch.language)) next.language = patch.language
   if (typeof patch.uiVolume === 'number' && Number.isFinite(patch.uiVolume)) next.uiVolume = Math.min(1, Math.max(0, patch.uiVolume))
 
   if (patch.modpack) {
     const { repo, ref } = patch.modpack
     if (repo !== undefined) {
       const trimmed = repo.trim()
-      if (trimmed && !REPO_REGEX.test(trimmed)) throw new Error('Repositório inválido: use o formato "dono/repositorio".')
+      if (trimmed && !REPO_REGEX.test(trimmed)) throw new Error(t('err.repo'))
       next.modpack.repo = trimmed
     }
     if (ref !== undefined) {
       const trimmed = ref.trim() || 'main'
-      if (!REF_REGEX.test(trimmed) || trimmed.includes('..')) throw new Error('Branch/tag inválida.')
+      if (!REF_REGEX.test(trimmed) || trimmed.includes('..')) throw new Error(t('err.ref'))
       next.modpack.ref = trimmed
     }
   }
@@ -159,6 +170,7 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   }
 
   cached = next
+  setActiveLanguage(next.language)
   await writeJsonAtomic(paths.config(), next)
   return next
 }

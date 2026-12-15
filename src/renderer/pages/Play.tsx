@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { isPresetModpack, PRESET } from '@shared/preset'
 import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress, Toggle } from '../components/ui'
+import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
 
 export function Play() {
   const config = useStore((s) => s.config)!
   const instances = useStore((s) => s.instances)
   const java = useStore((s) => s.java)
+  const javaReady = useStore((s) => s.javaReady)
   const game = useStore((s) => s.game)
   const logs = useStore((s) => s.logs)
   const tasks = useStore((s) => s.tasks)
@@ -16,6 +18,7 @@ export function Play() {
   const installPack = useStore((s) => s.installPack)
   const clearLogs = useStore((s) => s.clearLogs)
   const setPage = useStore((s) => s.setPage)
+  const t = useT()
 
   const logRef = useRef<HTMLPreElement>(null)
   const stick = useRef(true)
@@ -69,24 +72,24 @@ export function Play() {
 
   const install = async (): Promise<void> => {
     if (!active) return
-    await attempt(() => window.mirai.invoke('instances:install', { id: active.id }), `"${active.name}" instalada.`)
+    await attempt(() => window.mirai.invoke('instances:install', { id: active.id }), t('play.instanceInstalled', { name: active.name }))
     await useStore.getState().refreshInstances()
   }
 
   return (
     <div>
-      <PageHeader title="Jogar" description="Escolha a instância e abra o jogo. Sua skin e a dos outros jogadores aparecem automaticamente." />
+      <PageHeader title={t('nav.play')} description={t('play.description')} />
 
-      {java.length === 0 && !onPack && (
+      {javaReady && java.length === 0 && !onPack && (
         <Banner
           tone="warn"
           action={
             <Button variant="primary" data-sfx="open" onClick={() => setPage('versions')}>
-              Instalar Java
+              {t('play.installJava')}
             </Button>
           }
         >
-          O Java ainda não está instalado. Instale o Java {defaultMajor} (LTS) para poder instalar e abrir o jogo.
+          {t('play.noJava', { major: defaultMajor })}
         </Banner>
       )}
 
@@ -94,23 +97,23 @@ export function Play() {
         <Banner
           action={
             <Button variant="primary" data-sfx="open" onClick={() => setPage('modpack')}>
-              Ver modpack
+              {t('play.viewModpack')}
             </Button>
           }
         >
-          {packCheck.installedVersion ? `Atualização do modpack disponível: ${packCheck.installedVersion} → ${packCheck.remote.version}.` : `O modpack “${packCheck.remote.name}” ainda não foi instalado.`}
+          {packCheck.installedVersion ? t('play.packUpdate', { from: packCheck.installedVersion, to: packCheck.remote.version }) : t('play.packNotInstalled', { name: packCheck.remote.name })}
         </Banner>
       )}
 
       <Card className="mb-5 p-6">
         {instances.length === 0 && !groupPack ? (
           <div className="py-6 text-center">
-            <p className="mb-4 text-muted">Você ainda não tem nenhuma instância.</p>
+            <p className="mb-4 text-muted">{t('play.noInstances')}</p>
             <div className="flex justify-center gap-3">
               <Button variant="primary" data-sfx="open" onClick={() => setPage('versions')}>
-                Criar instância
+                {t('play.createInstance')}
               </Button>
-              <Button data-sfx="open" onClick={() => setPage('modpack')}>Usar um modpack</Button>
+              <Button data-sfx="open" onClick={() => setPage('modpack')}>{t('play.useModpack')}</Button>
             </div>
           </div>
         ) : (
@@ -118,9 +121,9 @@ export function Play() {
             <div className="min-w-64 flex-1">
               {active || !groupPack ? (
                 <>
-                  <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Instância</span>
+                  <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('play.instance')}</span>
                   <Select value={config.activeInstanceId ?? ''} onChange={(e) => void saveConfig({ activeInstanceId: e.target.value || null })} disabled={game.running}>
-                    {!active && <option value="">Selecione...</option>}
+                    {!active && <option value="">{t('play.select')}</option>}
                     {instances.map((i) => (
                       <option key={i.id} value={i.id}>
                         {i.name} — MC {i.minecraft} / NeoForge {i.neoforge}
@@ -130,39 +133,39 @@ export function Play() {
                 </>
               ) : (
                 <>
-                  <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">Modpack</span>
-                  <p className="text-lg font-semibold">{packCheck?.remote.name ?? 'Modpack do grupo'}</p>
+                  <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted">{t('nav.modpack')}</span>
+                  <p className="text-lg font-semibold">{packCheck?.remote.name ?? t('play.groupPack')}</p>
                 </>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-                Jogando como <span className="font-medium text-ink">{config.nickname}</span>
-                {active && !active.installed && !packAction && <Badge tone="warn">Não instalada</Badge>}
-                {packAction === 'install' && <Badge tone="warn">Ainda não instalado</Badge>}
+                {t.rich('play.playingAs', { nick: <span className="font-medium text-ink">{config.nickname}</span> })}
+                {active && !active.installed && !packAction && <Badge tone="warn">{t('play.notInstalled')}</Badge>}
+                {packAction === 'install' && <Badge tone="warn">{t('play.packNotYetInstalled')}</Badge>}
                 {packAction === 'update' && packCheck && (
                   <Badge tone="accent">
-                    Atualização {packCheck.installedVersion} → {packCheck.remote.version}
+                    {t('play.updateBadge', { from: packCheck.installedVersion ?? '', to: packCheck.remote.version })}
                   </Badge>
                 )}
-                {runningThis && <Badge tone="ok">Em execução</Badge>}
+                {runningThis && <Badge tone="ok">{t('play.running')}</Badge>}
               </div>
             </div>
 
             <div className="flex gap-3">
               {runningThis ? (
                 <Button variant="danger" className="h-14 rounded-xl px-10 text-base" onClick={() => void window.mirai.invoke('game:stop')}>
-                  Encerrar jogo
+                  {t('play.stopGame')}
                 </Button>
               ) : packAction ? (
                 <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={play} busy={syncing || launching} disabled={game.running || installing}>
-                  {packAction === 'install' ? 'Instalar e jogar' : 'Atualizar e jogar'}
+                  {packAction === 'install' ? t('play.installAndPlay') : t('play.updateAndPlay')}
                 </Button>
               ) : active && !active.installed ? (
                 <Button variant="primary" className="h-14 rounded-xl px-10 text-base" onClick={install} busy={installing} disabled={java.length === 0}>
-                  Instalar
+                  {t('java.installShort')}
                 </Button>
               ) : (
                 <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={play} busy={launching || syncing} disabled={!active || game.running || installing}>
-                  Jogar
+                  {t('nav.play')}
                 </Button>
               )}
             </div>
@@ -170,7 +173,7 @@ export function Play() {
         )}
         {groupServer && (
           <div className="mt-4">
-            <Toggle checked={config.joinOnPlay} onChange={(v) => void saveConfig({ joinOnPlay: v })} label="Entrar direto no servidor do grupo ao abrir o jogo" />
+            <Toggle checked={config.joinOnPlay} onChange={(v) => void saveConfig({ joinOnPlay: v })} label={t('play.joinOnPlay')} />
           </div>
         )}
         <div className="mt-4 space-y-3 empty:hidden">
@@ -182,29 +185,29 @@ export function Play() {
       </Card>
 
       <Card
-        title="Console do jogo"
-        subtitle="Saída do Minecraft e do launcher. Útil para diagnosticar problemas."
+        title={t('play.console')}
+        subtitle={t('play.consoleSubtitle')}
         actions={
           <>
             {active && (
               <>
                 <Button variant="ghost" onClick={() => void attempt(() => window.mirai.invoke('app:open', { target: 'instance', instanceId: active.id }))}>
-                  Pasta da instância
+                  {t('play.instanceFolder')}
                 </Button>
                 <Button variant="ghost" onClick={() => void attempt(() => window.mirai.invoke('app:open', { target: 'logs', instanceId: active.id }))}>
-                  Logs
+                  {t('play.logs')}
                 </Button>
               </>
             )}
             <Button variant="ghost" onClick={clearLogs}>
-              Limpar
+              {t('gallery.clear')}
             </Button>
           </>
         }
       >
         <pre ref={logRef} onScroll={onScroll} className="selectable h-72 overflow-auto rounded-xl border border-line bg-bg/80 p-3 font-mono text-xs leading-relaxed">
           {logs.length === 0 ? (
-            <span className="text-muted">Nada por aqui ainda. Abra o jogo para ver a saída.</span>
+            <span className="text-muted">{t('play.consoleEmpty')}</span>
           ) : (
             logs.map((l, i) => (
               <div key={i} className={l.stream === 'stderr' ? 'text-warn' : l.stream === 'launcher' ? 'text-teal' : 'text-ink/90'}>

@@ -8,6 +8,8 @@ import { miraiCapePng } from './mirai-cape'
 import { paths } from './paths'
 import { detectSkinModel } from './skin-model'
 import { TextureHistory, type HistoryMeta } from './texture-history'
+import type { MessageKey } from '@shared/i18n'
+import { t } from './i18n'
 
 /** Últimas skins e capas aplicadas (Personalizar → histórico). */
 export const textureHistory = new TextureHistory(() => join(paths.skins(), 'historico'))
@@ -16,22 +18,22 @@ export const textureHistory = new TextureHistory(() => join(paths.skins(), 'hist
 interface TextureKind {
   file: () => string
   validate: (png: Buffer) => unknown
-  dialogTitle: string
-  filterName: string
+  dialogTitle: MessageKey
+  filterName: MessageKey
 }
 
 const SKIN: TextureKind = {
   file: () => paths.currentSkin(),
   validate: validateSkinPng,
-  dialogTitle: 'Escolher skin',
-  filterName: 'Skin do Minecraft (PNG)'
+  dialogTitle: 'dialog.pickSkin',
+  filterName: 'dialog.skinFilter'
 }
 
 const CAPE: TextureKind = {
   file: () => paths.currentCape(),
   validate: validateCapePng,
-  dialogTitle: 'Escolher capa',
-  filterName: 'Capa do Minecraft (PNG)'
+  dialogTitle: 'dialog.pickCape',
+  filterName: 'dialog.capeFilter'
 }
 
 async function readPng(kind: TextureKind): Promise<Buffer | null> {
@@ -53,8 +55,8 @@ const KINDS: Record<Kind, TextureKind> = { skin: SKIN, cape: CAPE }
 export async function pickTexturePng(which: Kind): Promise<Buffer | null> {
   const kind = KINDS[which]
   const result = await dialog.showOpenDialog({
-    title: kind.dialogTitle,
-    filters: [{ name: kind.filterName, extensions: ['png'] }],
+    title: t(kind.dialogTitle),
+    filters: [{ name: t(kind.filterName), extensions: ['png'] }],
     properties: ['openFile']
   })
   if (result.canceled || result.filePaths.length === 0) return null

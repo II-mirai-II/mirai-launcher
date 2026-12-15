@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { t } from './i18n'
 
 /**
  * O Windows limita a linha de comando a ~32 mil caracteres, e o classpath do NeoForge chega perto
@@ -78,7 +79,7 @@ export async function prepareJavaArgs(
     const encoded = acp === 1252 ? encodeCp1252(content) : null
     if (!encoded) {
       throw new ArgfileEncodingError(
-        'A linha de comando do jogo é longa demais para o Windows e o caminho de instalação contém caracteres que o Java não consegue ler em um arquivo de argumentos. Mova a pasta de dados do launcher para um caminho sem acentos.'
+        t('err.argfileEncoding')
       )
     }
     bytes = encoded

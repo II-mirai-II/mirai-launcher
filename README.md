@@ -16,6 +16,8 @@ Launcher independente para **testar mods NeoForge** em equipe. Instala o Java, o
 
 **Memória do jogo.** Por padrão a RAM é ajustada automaticamente conforme a memória do computador (PC de 4 GB → 3 GB para o jogo, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB). Em *Configurações* dá para desligar o modo automático e escolher o valor no controle deslizante.
 
+**Idioma.** O botão 🌐 no canto do menu troca o launcher entre português (padrão) e inglês. O jogo abre no mesmo idioma: ao clicar em *Jogar*, o launcher grava `lang:pt_br` ou `lang:en_us` no `options.txt` da instância. Quem escolher outro idioma dentro do jogo (espanhol, por exemplo) continua com ele. As traduções ficam em `src/shared/locales/` (`pt.ts` é a referência; o TypeScript recusa compilar um idioma com chave faltando).
+
 Versões antigas do Minecraft pedem outro Java (17, 21). O launcher instala o Java exigido automaticamente na primeira vez, ou você pode instalá-lo manualmente em *Versões*.
 
 ## Launcher pré-configurado para um grupo (preset)

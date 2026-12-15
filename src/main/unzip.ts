@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import yauzl from 'yauzl'
+import { t } from './i18n'
 
 /** Extrai um zip em destDir, recusando entradas que escapariam da pasta (zip-slip). */
 export function extractZip(zipPath: string, destDir: string, onProgress?: (done: number, total: number) => void): Promise<void> {
@@ -10,7 +11,7 @@ export function extractZip(zipPath: string, destDir: string, onProgress?: (done:
   return new Promise<void>((resolvePromise, reject) => {
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (openErr, zip) => {
       if (openErr || !zip) {
-        reject(openErr ?? new Error('Não foi possível abrir o zip.'))
+        reject(openErr ?? new Error(t('err.zipOpen')))
         return
       }
       const total = zip.entryCount
@@ -21,7 +22,7 @@ export function extractZip(zipPath: string, destDir: string, onProgress?: (done:
         const target = resolve(root, entry.fileName)
         if (target !== root && !target.startsWith(root + sep)) {
           zip.close()
-          reject(new Error(`Entrada de zip insegura: ${entry.fileName}`))
+          reject(new Error(t('err.zipUnsafe', { name: entry.fileName })))
           return
         }
         const next = (): void => {
@@ -38,7 +39,7 @@ export function extractZip(zipPath: string, destDir: string, onProgress?: (done:
               new Promise<void>((res, rej) => {
                 zip.openReadStream(entry, (streamErr, stream) => {
                   if (streamErr || !stream) {
-                    rej(streamErr ?? new Error('Falha ao ler entrada do zip.'))
+                    rej(streamErr ?? new Error(t('err.zipEntry')))
                     return
                   }
                   pipeline(stream, createWriteStream(target)).then(res, rej)
@@ -57,7 +58,7 @@ export function readZipEntry(zipPath: string, entryName: string, maxBytes = 4 * 
   return new Promise<Buffer | null>((resolvePromise, reject) => {
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (openErr, zip) => {
       if (openErr || !zip) {
-        reject(openErr ?? new Error('Não foi possível abrir o zip.'))
+        reject(openErr ?? new Error(t('err.zipOpen')))
         return
       }
       let found = false
@@ -73,12 +74,12 @@ export function readZipEntry(zipPath: string, entryName: string, maxBytes = 4 * 
         found = true
         if (entry.uncompressedSize > maxBytes) {
           zip.close()
-          reject(new Error(`${entryName} é grande demais.`))
+          reject(new Error(t('err.zipEntryTooBig', { name: entryName })))
           return
         }
         zip.openReadStream(entry, (streamErr, stream) => {
           if (streamErr || !stream) {
-            reject(streamErr ?? new Error('Falha ao ler entrada do zip.'))
+            reject(streamErr ?? new Error(t('err.zipEntry')))
             return
           }
           const chunks: Buffer[] = []

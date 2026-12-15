@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { normalizeAddress } from '@shared/address'
+import { AddressError, normalizeAddress } from '@shared/address'
 import type { AppConfig, SessionStatus, SessionTestResult } from '@shared/types'
 import { createSessionServer, type SessionServer } from '../session-server/server'
 import { getLanAddresses, startAnnouncer, startListener } from '../session-server/discovery'
 import { getConfig } from './config'
 import { emit } from './events'
 import { paths } from './paths'
+import { t } from './i18n'
 
 /**
  * Gerencia o servidor de sessão (skins) usado pelo jogo:
@@ -61,7 +62,7 @@ async function startEmbedded(cfg: AppConfig): Promise<void> {
     publicHost,
     password: host ? cfg.session.hostPassword || undefined : undefined,
     serverName: host ? cfg.session.hostName : 'Mirai (solo)',
-    log: (line) => emit('game:log', { stream: 'launcher', line: `[sessão] ${line}` })
+    log: (line) => emit('game:log', { stream: 'launcher', line: `[${t('session.logTag')}] ${line}` })
   })
   try {
     const { port } = await server.start()
@@ -70,7 +71,7 @@ async function startEmbedded(cfg: AppConfig): Promise<void> {
     apiRoot = `http://${publicHost}:${port}`
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-      throw new Error(`A porta ${cfg.session.hostPort} já está em uso. Escolha outra porta nas configurações da sessão.`)
+      throw new Error(t('err.portInUse', { port: cfg.session.hostPort }))
     }
     throw err
   }
@@ -83,7 +84,7 @@ export async function applySession(): Promise<SessionStatus> {
   lanAddresses = getLanAddresses()
 
   if (mode === 'join') {
-    if (embedded && busyCheck()) throw new Error('Feche o jogo antes de mudar a sessão.')
+    if (embedded && busyCheck()) throw new Error(t('err.closeGameSession'))
     await stopEmbedded()
     apiRoot = `http://${normalizeAddress(cfg.session.joinAddress)}`
     activePort = Number(apiRoot.split(':').pop())
@@ -93,7 +94,7 @@ export async function applySession(): Promise<SessionStatus> {
 
   const signature = mode === 'solo' ? 'solo' : `host|${cfg.session.hostPort}|${cfg.session.hostPassword}|${cfg.session.hostName}|${lanAddresses[0] ?? ''}`
   if (!embedded || embeddedSignature !== signature) {
-    if (embedded && busyCheck()) throw new Error('Feche o jogo antes de mudar a sessão.')
+    if (embedded && busyCheck()) throw new Error(t('err.closeGameSession'))
     await stopEmbedded()
     apiRoot = null
     currentMode = mode
@@ -133,6 +134,18 @@ export function setDiscovery(enabled: boolean): void {
   stopListener = startListener((hosts) => emit('session:peers', hosts), announceId(getConfig().clientId))
 }
 
+/**
+ * Erro do /mirai/register no idioma do launcher. O servidor de sessão (que pode ser de outra versão) responde em
+ * português; os casos conhecidos são reconhecidos pelo status, o resto passa como veio.
+ */
+async function registerError(res: Response, nickname: string): Promise<string> {
+  if (res.status === 409) return t('err.nickTaken', { nick: nickname })
+  if (res.status === 403) return t('err.wrongPassword')
+  const message = await readError(res)
+  if (res.status === 400 && /^nickname/i.test(message)) return t('err.nickname')
+  return message
+}
+
 async function readError(res: Response): Promise<string> {
   try {
     const body = (await res.json()) as { errorMessage?: string }
@@ -150,7 +163,7 @@ export interface PlayerSession {
 
 /** Registra o jogador (nick + skin) no servidor de sessão atual e devolve o token para o launch. */
 export async function registerPlayer(skinPng: Buffer | null, capePng: Buffer | null): Promise<PlayerSession> {
-  if (!apiRoot) throw new Error('O servidor de sessão não está ativo.')
+  if (!apiRoot) throw new Error(t('err.sessionInactive'))
   const cfg = getConfig()
   const password = cfg.session.mode === 'join' ? cfg.session.joinPassword : cfg.session.mode === 'host' ? cfg.session.hostPassword : ''
 
@@ -170,9 +183,9 @@ export async function registerPlayer(skinPng: Buffer | null, capePng: Buffer | n
       signal: AbortSignal.timeout(10_000)
     })
   } catch {
-    throw new Error(`Não foi possível conectar ao servidor de sessão em ${apiRoot}. Verifique o endereço, a rede (Tailscale, se for o caso) e o firewall. Para jogar sem ele, escolha o modo Solo na aba Sessão.`)
+    throw new Error(t('err.sessionConnect', { address: apiRoot }))
   }
-  if (!res.ok) throw new Error(await readError(res))
+  if (!res.ok) throw new Error(await registerError(res, cfg.nickname))
   return (await res.json()) as PlayerSession
 }
 
@@ -181,11 +194,11 @@ export async function testRemote(address: string): Promise<SessionTestResult> {
   try {
     const root = `http://${normalizeAddress(address)}`
     const res = await fetch(`${root}/mirai/info`, { signal: AbortSignal.timeout(4000) })
-    if (!res.ok) return { ok: false, error: `O servidor respondeu HTTP ${res.status}.` }
+    if (!res.ok) return { ok: false, error: t('err.serverHttp', { status: res.status }) }
     const info = (await res.json()) as { name?: string; passwordRequired?: boolean }
     return { ok: true, serverName: info.name, passwordRequired: Boolean(info.passwordRequired) }
   } catch (err) {
-    const message = err instanceof Error && err.message.startsWith('Endereço inválido') ? err.message : 'Sem resposta. Verifique o endereço, a porta e o firewall.'
+    const message = err instanceof AddressError ? err.message : t('err.noResponse')
     return { ok: false, error: message }
   }
 }

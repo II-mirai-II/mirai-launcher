@@ -7,6 +7,7 @@ import { upsertJavaAgent, upsertProperties } from './dedicated-core'
 import { runTask } from './events'
 import { ensureJava } from './java'
 import { downloadNeoForgeInstaller, resolveVanilla, runNeoForgeInstaller } from './versions'
+import { t } from './i18n'
 
 async function readOrEmpty(path: string): Promise<string> {
   try {
@@ -39,21 +40,21 @@ async function copyFirstExisting(candidates: string[], dest: string): Promise<bo
  * O aceite do EULA da Mojang fica com o usuário.
  */
 export async function createDedicatedServer(req: DedicatedRequest): Promise<DedicatedResult> {
-  if (!/^[A-Za-z0-9.-]+$/.test(req.sessionHost)) throw new Error('Endereço do servidor de sessão inválido.')
-  if (!Number.isInteger(req.sessionPort) || req.sessionPort < 1 || req.sessionPort > 65535) throw new Error('Porta do servidor de sessão inválida.')
+  if (!/^[A-Za-z0-9.-]+$/.test(req.sessionHost)) throw new Error(t('err.sessionHost'))
+  if (!Number.isInteger(req.sessionPort) || req.sessionPort < 1 || req.sessionPort > 65535) throw new Error(t('err.sessionPort'))
 
   return runTask('dedicated', async (progress) => {
     await mkdir(req.dir, { recursive: true })
 
-    progress('java', 'Verificando Java...')
+    progress('java', t('progress.javaCheck'))
     const vanilla = await resolveVanilla(req.minecraft)
     const java = await ensureJava(vanilla.javaVersion.majorVersion, progress)
 
     const installer = await downloadNeoForgeInstaller(req.neoforge, progress)
-    progress('neoforge', 'Instalando o servidor NeoForge (pode levar alguns minutos)...')
+    progress('neoforge', t('progress.serverInstall'))
     await runNeoForgeInstaller(java.runtime.path, installer, ['--installServer', req.dir], req.dir, progress)
 
-    progress('authlib', 'Configurando as skins...')
+    progress('authlib', t('progress.serverSkins'))
     const authlibJar = await ensureAuthlib(progress)
     await copyFile(authlibJar, join(req.dir, 'authlib-injector.jar'))
 
