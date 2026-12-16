@@ -4,100 +4,219 @@ import {
   isPackCompatible,
   resourcePackFormat,
   classifyHardware,
+  displayFactor,
+  normalizeGraphicsChoice,
   packBaseName,
   parseProperties,
   planShaders,
+  planVideo,
   policyKey,
+  presetForCpu,
+  readJsonPath,
   readOption,
   setProperties,
   shaderProfileOptions,
+  targetVideo,
   vendorOf,
+  writeJsonPath,
   type GpuInfo,
   type GraphicsRecord,
   type HardwareInfo,
-  type ShaderPlanInput,
-  type TierPolicy
+  type PresetPolicy,
+  type ShaderPlanInput
 } from '../src/shared/graphics'
-import { parseWindowsGpus } from '../src/main/hardware'
+import { cpuScore, gpuScore } from '../src/shared/hardware-score'
+import { parseWindowsBattery, parseWindowsGpus } from '../src/main/hardware'
 
 const gpu = (name: string, vramGb: number | null = null): GpuInfo => ({ name, vendor: vendorOf(name), vramMb: vramGb === null ? null : vramGb * 1024 })
-const hw = (gpus: GpuInfo[], ramGb = 16, threads = 12): HardwareInfo => ({ gpus, ramMb: ramGb * 1024 - 300, threads, cpu: 'CPU' })
-const tierOf = (gpus: GpuInfo[], ramGb?: number, threads?: number) => classifyHardware(hw(gpus, ramGb, threads)).tier
+const hw = (gpus: GpuInfo[], over: Partial<HardwareInfo> = {}): HardwareInfo => ({
+  gpus,
+  ramMb: 16 * 1024 - 300,
+  threads: 12,
+  cpu: 'AMD Ryzen 5 5600 6-Core Processor',
+  ...over
+})
+const presetOf = (gpus: GpuInfo[], over?: Partial<HardwareInfo>) => classifyHardware(hw(gpus, over)).preset
+const ram = (gib: number) => ({ ramMb: gib * 1024 - 300 })
 
-describe('faixa do PC', () => {
+describe('nota da placa de vídeo', () => {
   it.each([
-    ['NVIDIA GeForce RTX 4070', 12, 'forte'],
-    ['NVIDIA GeForce RTX 3060', 12, 'forte'],
-    ['NVIDIA GeForce RTX 2060', 6, 'forte'],
-    ['NVIDIA GeForce RTX 4050 Laptop GPU', 6, 'forte'],
-    ['NVIDIA GeForce RTX 3050', 8, 'medio'],
-    ['NVIDIA GeForce RTX 3050 Laptop GPU', 4, 'medio'],
-    ['NVIDIA GeForce GTX 1080', 8, 'forte'],
-    ['NVIDIA GeForce GTX 1660 SUPER', 6, 'medio'],
-    ['NVIDIA GeForce GTX 1650', 4, 'medio'],
-    ['NVIDIA GeForce GTX 1060 3GB', 3, 'medio'],
-    ['NVIDIA GeForce GTX 1050 Ti', 4, 'fraco'],
-    ['NVIDIA GeForce GTX 970', 4, 'medio'],
-    ['NVIDIA GeForce GTX 750 Ti', 2, 'fraco'],
-    ['NVIDIA GeForce GT 1030', 2, 'fraco'],
-    ['NVIDIA GeForce GT 730', 2, 'muito-fraco'],
-    ['NVIDIA GeForce MX450', 2, 'fraco'],
-    ['NVIDIA GeForce MX130', 2, 'muito-fraco'],
-    ['AMD Radeon RX 6600', 8, 'forte'],
-    ['AMD Radeon RX 7600', 8, 'forte'],
-    ['AMD Radeon RX 9070 XT', 16, 'forte'],
-    ['AMD Radeon RX 6500 XT', 4, 'medio'],
-    ['AMD Radeon RX 5500 XT', 8, 'medio'],
-    ['Radeon RX 580 Series', 8, 'medio'],
-    ['AMD Radeon RX 560', 4, 'fraco'],
-    ['AMD Radeon R7 200 Series', 2, 'muito-fraco'],
-    ['Intel(R) Arc(TM) A770 Graphics', 16, 'medio'],
-    ['Intel(R) Arc(TM) A380 Graphics', 6, 'fraco']
+    ['NVIDIA GeForce GTX 1060 6GB', 100],
+    ['NVIDIA GeForce GTX 1060 3GB', 92],
+    ['NVIDIA GeForce GTX 1660', 112],
+    ['NVIDIA GeForce GTX 1660 SUPER', 125],
+    ['NVIDIA GeForce RTX 3060', 180],
+    ['NVIDIA GeForce RTX 3060 Ti', 230],
+    ['NVIDIA GeForce RTX 4070 SUPER', 370],
+    ['NVIDIA GeForce RTX 3060 Laptop GPU', 148],
+    ['NVIDIA GeForce RTX 4090 Laptop GPU', 403],
+    ['NVIDIA GeForce GTX 1650 with Max-Q Design', 51],
+    ['NVIDIA GeForce GT 1030', 22],
+    ['AMD Radeon RX 6600', 144],
+    ['AMD Radeon RX 6600M', 115],
+    ['AMD Radeon RX 7900 XTX', 468],
+    ['Radeon RX 580 Series', 80],
+    ['AMD Radeon 780M Graphics', 50],
+    ['AMD Radeon(TM) Vega 8 Graphics', 19],
+    ['Intel(R) Arc(TM) A750 Graphics', 105],
+    ['Intel(R) Arc(TM) 140V GPU (16GB)', 49],
+    ['Intel(R) Iris(R) Xe Graphics', 26],
+    ['Intel(R) UHD Graphics 620', 9],
+    ['Apple M2 Pro', 70]
+  ])('%s -> %d', (name, score) => {
+    expect(gpuScore(gpu(name)).score).toBe(score)
+  })
+
+  it('notebook e vídeo integrado', () => {
+    expect(gpuScore(gpu('NVIDIA GeForce RTX 4060 Laptop GPU'))).toMatchObject({ laptop: true, integrated: false })
+    expect(gpuScore(gpu('AMD Radeon 780M Graphics'))).toMatchObject({ integrated: true })
+    expect(gpuScore(gpu('Intel(R) Arc(TM) A770M Graphics'))).toMatchObject({ laptop: true, integrated: false })
+    expect(gpuScore(gpu('Moore Threads MTT S80')).score).toBeNull()
+  })
+})
+
+describe('nota do processador', () => {
+  it.each([
+    ['AMD Ryzen 5 5600 6-Core Processor', 120],
+    ['AMD Ryzen 5 3600 6-Core Processor', 95],
+    ['AMD Ryzen 7 7800X3D 8-Core Processor', 145],
+    ['AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx', 66],
+    ['Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz', 92],
+    ['Intel(R) Core(TM) i5-12400F', 130],
+    ['Intel(R) Core(TM) i3-10100 CPU @ 3.60GHz', 90],
+    ['Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz', 80],
+    ['11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz', 90],
+    ['Intel(R) Core(TM) i7-4790K CPU @ 4.00GHz', 65],
+    ['Intel(R) Core(TM) Ultra 7 155H', 120],
+    ['Intel(R) Celeron(R) N4020 CPU @ 1.10GHz', 45],
+    ['Apple M2', 135]
+  ])('%s -> %d', (name, score) => {
+    expect(cpuScore(name).score).toBe(score)
+  })
+
+  it('modelo desconhecido fica sem nota', () => {
+    expect(cpuScore('Snapdragon X Elite - X1E78100 - Qualcomm Oryon CPU').score).toBeNull()
+  })
+
+  it('processador -> preset de distância, com limite pelas threads', () => {
+    expect(presetForCpu(120, 12)).toBe('ultra')
+    expect(presetForCpu(120, 6)).toBe('alto') // ultra pede 8 threads
+    expect(presetForCpu(92, 6)).toBe('alto')
+    expect(presetForCpu(80, 8)).toBe('medio')
+    expect(presetForCpu(130, 4)).toBe('baixo')
+    expect(presetForCpu(130, 2)).toBe('minimo')
+    expect(presetForCpu(40, 8)).toBe('minimo')
+  })
+})
+
+describe('preset do PC', () => {
+  it.each([
+    ['NVIDIA GeForce RTX 4070', 12, 'ultra'],
+    ['NVIDIA GeForce RTX 4060', 8, 'alto'],
+    ['NVIDIA GeForce RTX 3060', 12, 'alto'],
+    ['NVIDIA GeForce RTX 2060', 6, 'medio'],
+    ['NVIDIA GeForce RTX 3060 Laptop GPU', 6, 'medio'],
+    ['NVIDIA GeForce GTX 1660', 6, 'medio'],
+    ['NVIDIA GeForce GTX 1650', 4, 'baixo'],
+    ['NVIDIA GeForce GTX 1060 3GB', 3, 'baixo'],
+    ['NVIDIA GeForce GTX 1050 Ti', 4, 'muito-baixo'],
+    ['NVIDIA GeForce MX450', 2, 'muito-baixo'],
+    ['NVIDIA GeForce GT 730', 2, 'minimo'],
+    ['AMD Radeon RX 7600', 8, 'alto'],
+    ['AMD Radeon RX 9070 XT', 16, 'ultra'],
+    ['AMD Radeon RX 6600', 8, 'medio'],
+    ['AMD Radeon RX 6500 XT', 4, 'baixo'],
+    ['Radeon RX 580 Series', 8, 'baixo'],
+    ['AMD Radeon RX 560', 4, 'minimo'],
+    ['Intel(R) Arc(TM) A750 Graphics', 8, 'medio'],
+    ['Intel(R) Arc(TM) A380 Graphics', 6, 'minimo']
   ])('%s (%d GB) -> %s', (name, vram, expected) => {
-    expect(tierOf([gpu(name, vram)])).toBe(expected)
+    expect(presetOf([gpu(name, vram)])).toBe(expected)
   })
 
-  it('vídeo integrado: leve com 16 GB, desligado com 8 GB (a RAM também é o vídeo)', () => {
-    expect(tierOf([gpu('Intel(R) Iris(R) Xe Graphics', 0.125)], 16)).toBe('fraco')
-    expect(tierOf([gpu('Intel(R) Iris(R) Xe Graphics', 0.125)], 8)).toBe('muito-fraco')
-    expect(tierOf([gpu('AMD Radeon(TM) Graphics', 0.5)], 16)).toBe('fraco')
-    expect(tierOf([gpu('AMD Radeon 780M Graphics', 0.5)], 32)).toBe('fraco')
-    expect(tierOf([gpu('AMD Radeon(TM) Vega 3 Graphics', 0.5)], 16)).toBe('muito-fraco')
-    expect(tierOf([gpu('Intel(R) UHD Graphics 620', 0.125)], 16)).toBe('muito-fraco')
-    expect(tierOf([gpu('Intel(R) HD Graphics 4600')], 16)).toBe('muito-fraco')
+  it('vídeo integrado', () => {
+    expect(presetOf([gpu('AMD Radeon 780M Graphics', 0.5)], ram(32))).toBe('muito-baixo')
+    expect(presetOf([gpu('Intel(R) Iris(R) Xe Graphics', 0.125)])).toBe('minimo')
+    expect(presetOf([gpu('Intel(R) UHD Graphics 620', 0.125)])).toBe('minimo')
+    expect(presetOf([gpu('AMD Radeon(TM) Graphics', 0.5)])).toBe('minimo')
   })
 
-  it('notebook híbrido usa a dedicada e avisa que precisa mandar o jogo para ela', () => {
+  it('notebook híbrido usa a dedicada, avisa que precisa mandar o jogo para ela e não pede medição', () => {
     const v = classifyHardware(hw([gpu('Intel(R) UHD Graphics', 0.125), gpu('NVIDIA GeForce RTX 3060 Laptop GPU', 6)]))
-    expect(v.tier).toBe('forte')
-    expect(v.hybrid).toBe(true)
+    expect(v).toMatchObject({ preset: 'medio', hybrid: true, laptop: true, needsBenchmark: false })
     expect(v.gpu?.gpu.name).toContain('RTX 3060')
-  })
-
-  it('RAM e processador limitam a faixa', () => {
-    expect(tierOf([gpu('NVIDIA GeForce RTX 4070', 12)], 8)).toBe('medio')
-    expect(tierOf([gpu('NVIDIA GeForce RTX 4070', 12)], 6)).toBe('fraco')
-    expect(tierOf([gpu('NVIDIA GeForce RTX 4070', 12)], 4)).toBe('muito-fraco')
-    expect(tierOf([gpu('NVIDIA GeForce RTX 4070', 12)], 16, 4)).toBe('medio')
-    expect(tierOf([gpu('NVIDIA GeForce RTX 4070', 12)], 16, 2)).toBe('muito-fraco')
-  })
-
-  it('placa dedicada com pouca memória não fica no perfil da tabela', () => {
-    expect(tierOf([gpu('NVIDIA GeForce RTX 3060', 4)])).toBe('medio') // forte pede 6 GB
-    expect(tierOf([gpu('NVIDIA GeForce GTX 1060', 1.5)])).toBe('fraco')
-  })
-
-  it('modelo desconhecido decide pela VRAM; sem placa nenhuma, shader leve', () => {
-    expect(tierOf([gpu('Moore Threads MTT S80', 16)])).toBe('medio')
-    expect(tierOf([gpu('Placa Misteriosa', 2)])).toBe('muito-fraco')
-    expect(tierOf([gpu('Placa Misteriosa')])).toBe('fraco')
-    expect(tierOf([])).toBe('fraco')
   })
 
   it('adaptadores virtuais não contam', () => {
     const v = classifyHardware(hw([gpu('Parsec Virtual Display Adapter'), gpu('Microsoft Basic Display Adapter'), gpu('NVIDIA GeForce GTX 1660', 6)]))
-    expect(v.tier).toBe('medio')
-    expect(v.hybrid).toBe(false)
+    expect(v).toMatchObject({ preset: 'medio', hybrid: false })
+  })
+
+  it('monitor: mais pixels pesam no shader, tela pequena alivia', () => {
+    expect(displayFactor({ width: 1920, height: 1080, refreshHz: 60 })).toBe(1)
+    expect(displayFactor({ width: 2560, height: 1440, refreshHz: 60 })).toBeCloseTo(1.54, 2)
+    expect(displayFactor({ width: 3840, height: 2160, refreshHz: 60 })).toBeCloseTo(2.83, 2)
+    expect(displayFactor({ width: 1366, height: 768, refreshHz: 60 })).toBeCloseTo(0.68, 2) // limite de 0,6
+    expect(displayFactor(null)).toBe(1)
+    const at = (width: number, height: number, refreshHz = 60) => ({ display: { width, height, refreshHz } })
+    expect(presetOf([gpu('NVIDIA GeForce RTX 3060', 12)], at(2560, 1440))).toBe('medio')
+    expect(presetOf([gpu('NVIDIA GeForce RTX 4070', 12)], at(3840, 2160))).toBe('medio')
+    expect(presetOf([gpu('AMD Radeon 780M Graphics', 0.5)], at(1366, 768))).toBe('baixo')
+  })
+
+  it('monitor rápido e bateria tiram uma folga', () => {
+    expect(presetOf([gpu('NVIDIA GeForce GTX 1660', 6)], { display: { width: 1920, height: 1080, refreshHz: 144 } })).toBe('baixo')
+    const v = classifyHardware(hw([gpu('NVIDIA GeForce RTX 3060', 12)], { battery: true }))
+    expect(v).toMatchObject({ preset: 'medio', laptop: true })
+    expect(v.reasons.map((r) => r.key)).toContain('hw.battery')
+  })
+
+  it('RAM limita', () => {
+    const rtx = [gpu('NVIDIA GeForce RTX 4070', 12)]
+    expect(presetOf(rtx, ram(8))).toBe('medio')
+    expect(presetOf(rtx, ram(6))).toBe('muito-baixo')
+    expect(presetOf(rtx, ram(4))).toBe('minimo')
+    // Vídeo integrado usa a RAM como memória de vídeo.
+    expect(presetOf([gpu('AMD Radeon 8060S Graphics', 0.5)], ram(32))).toBe('medio')
+    expect(presetOf([gpu('AMD Radeon 8060S Graphics', 0.5)], ram(8))).toBe('muito-baixo')
+  })
+
+  it('pouca VRAM limita', () => {
+    expect(presetOf([gpu('NVIDIA GeForce RTX 3060', 4)])).toBe('medio')
+    expect(presetOf([gpu('NVIDIA GeForce RTX 4070', 6)])).toBe('alto') // ultra pede 7,5 GB
+    expect(presetOf([gpu('NVIDIA GeForce GTX 1060', 1.5)])).toBe('muito-baixo')
+  })
+
+  it('processador fraco limita distância e entidades, e o shader fica no máximo um degrau acima', () => {
+    const v = classifyHardware(hw([gpu('NVIDIA GeForce RTX 4070', 12)], { cpu: 'Intel(R) Core(TM) i3-6100 CPU @ 3.70GHz', threads: 4 }))
+    expect(v).toMatchObject({ preset: 'medio', detailPreset: 'baixo' })
+    const mid = classifyHardware(hw([gpu('NVIDIA GeForce RTX 3060', 12)], { cpu: 'Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz', threads: 6 }))
+    expect(mid).toMatchObject({ preset: 'alto', detailPreset: 'alto' })
+    expect(classifyHardware(hw([gpu('NVIDIA GeForce RTX 4070', 12)], { threads: 2, cpu: 'CPU' }))).toMatchObject({ preset: 'muito-baixo', detailPreset: 'minimo' })
+    // Modelo desconhecido: estima pelas threads.
+    expect(classifyHardware(hw([gpu('NVIDIA GeForce GTX 1660', 6)], { cpu: 'Processador X' })).scores.cpu).toBe(100)
+  })
+
+  it('placa desconhecida: estima pela VRAM com cautela, pede medição e usa a medição quando houver', () => {
+    const mtt = [gpu('Moore Threads MTT S80', 16)]
+    expect(classifyHardware(hw(mtt))).toMatchObject({ preset: 'medio', needsBenchmark: true, scores: { source: 'vram' } })
+    expect(classifyHardware(hw(mtt, { benchmark: { gpu: 'Moore Threads MTT S80', score: 60 } }))).toMatchObject({
+      preset: 'muito-baixo',
+      needsBenchmark: false,
+      scores: { source: 'benchmark', gpu: 60 }
+    })
+    // Medição de outra placa não vale.
+    expect(classifyHardware(hw(mtt, { benchmark: { gpu: 'Outra', score: 400 } })).scores.source).toBe('vram')
+    expect(classifyHardware(hw([gpu('Placa Misteriosa')]))).toMatchObject({ preset: 'muito-baixo', needsBenchmark: true, scores: { source: 'none' } })
+    expect(classifyHardware(hw([]))).toMatchObject({ preset: 'muito-baixo', needsBenchmark: false })
+  })
+
+  it('escolha salva por launcher antigo vira preset', () => {
+    expect(normalizeGraphicsChoice('forte')).toBe('alto')
+    expect(normalizeGraphicsChoice('fraco')).toBe('muito-baixo')
+    expect(normalizeGraphicsChoice('muito-fraco')).toBe('minimo')
+    expect(normalizeGraphicsChoice('ultra')).toBe('ultra')
+    expect(normalizeGraphicsChoice('lixo')).toBe('auto')
   })
 })
 
@@ -106,8 +225,9 @@ describe('leitura do Windows', () => {
     // Saída real do script num PC com GTX 1660 de 6 GB, Parsec e um monitor virtual.
     const json =
       '{"r":[{"d":"NVIDIA GeForce GTX 1660","q":6442450944,"m":4293918720,"dev":"pci\\\\ven_10de&dev_2184"},{"d":"JZFSDisplayDriver Device","q":null,"m":null,"dev":"JZFSDisplayDriver"},{"d":"Parsec Virtual Display Adapter","q":null,"m":null,"dev":"Root\\\\Parsec\\\\VDA"}],' +
-      '"a":[{"n":"Parsec Virtual Display Adapter","ram":null,"pnp":"ROOT\\\\DISPLAY\\\\0000","err":0},{"n":"NVIDIA GeForce GTX 1660","ram":4293918720,"pnp":"PCI\\\\VEN_10DE&DEV_2184&SUBSYS_155119DA&REV_A1\\\\4&1FC990D7&0&0019","err":0},{"n":"JZFSDisplayDriver Device","ram":null,"pnp":"SWD\\\\JZFSDISPLAYDRIVER\\\\JZFS-DISPLAY","err":0}]}'
+      '"a":[{"n":"Parsec Virtual Display Adapter","ram":null,"pnp":"ROOT\\\\DISPLAY\\\\0000","err":0},{"n":"NVIDIA GeForce GTX 1660","ram":4293918720,"pnp":"PCI\\\\VEN_10DE&DEV_2184&SUBSYS_155119DA&REV_A1\\\\4&1FC990D7&0&0019","err":0},{"n":"JZFSDisplayDriver Device","ram":null,"pnp":"SWD\\\\JZFSDISPLAYDRIVER\\\\JZFS-DISPLAY","err":0}],"b":0}'
     expect(parseWindowsGpus(json)).toEqual([{ name: 'NVIDIA GeForce GTX 1660', vendor: 'nvidia', vramMb: 6144 }])
+    expect(parseWindowsBattery(json)).toBe(false)
   })
 
   it('aceita objeto único no lugar de lista, VRAM binária e placa desativada', () => {
@@ -116,9 +236,15 @@ describe('leitura do Windows', () => {
       '"a":[{"n":"AMD Radeon RX 580","ram":null,"pnp":"PCI\\\\VEN_1002&DEV_67DF&SUBSYS","err":0},{"n":"Intel(R) UHD Graphics 630","ram":1073741824,"pnp":"PCI\\\\VEN_8086&DEV_3E92","err":22}]}'
     expect(parseWindowsGpus(json)).toEqual([{ name: 'AMD Radeon RX 580', vendor: 'amd', vramMb: 8192 }])
   })
+
+  it('bateria: conta do script, ausente em launcher antigo', () => {
+    expect(parseWindowsBattery('{"b":1}')).toBe(true)
+    expect(parseWindowsBattery('{"r":[]}')).toBe(false)
+    expect(parseWindowsBattery('{"b":null}')).toBe(false)
+  })
 })
 
-// Linhas reais do shaders.properties (Complementary Reimagined r5.10.1 e MakeUp Ultra Fast 9.6b).
+// Linhas reais do shaders.properties (Complementary Reimagined r5.10.1; o MakeUp Ultra Fast 9.6b testa a sintaxe "!OPCAO").
 const COMPLEMENTARY = `# Profiles
     profile.LOW           = SHADOW_QUALITY=0 shadowDistance=96.0 WATER_REFLECT_QUALITY=2 BLOCK_REFLECT_QUALITY=1 LIGHTSHAFT_QUALI_DEFINE=0 SSAO_QUALI_DEFINE=2 FXAA_DEFINE=-1 DETAIL_QUALITY=2 CLOUD_QUALITY=2 ANISOTROPIC_FILTER=0 COLORED_LIGHTING=0 WORLD_SPACE_REFLECTIONS=-1 ENTITY_SHADOW=-1 RAIN_PUDDLES=0
     profile.MEDIUM        = SHADOW_QUALITY=2 shadowDistance=128.0 WATER_REFLECT_QUALITY=2 BLOCK_REFLECT_QUALITY=1 LIGHTSHAFT_QUALI_DEFINE=1 SSAO_QUALI_DEFINE=2 FXAA_DEFINE=1 DETAIL_QUALITY=2 CLOUD_QUALITY=2 ANISOTROPIC_FILTER=0 COLORED_LIGHTING=0 WORLD_SPACE_REFLECTIONS=-1 ENTITY_SHADOW=-1 RAIN_PUDDLES=0
@@ -187,7 +313,14 @@ describe('nome do pack sem versão', () => {
 })
 
 describe('quando aplicar os shaders', () => {
-  const policy: TierPolicy = { shader: 'ComplementaryReimagined_r5.10.1.zip', profile: 'LOW', enabled: true }
+  const policy: PresetPolicy = {
+    shader: 'ComplementaryReimagined_r5.10.1.zip',
+    profile: 'LOW',
+    enabled: true,
+    shaderOptions: {},
+    options: { renderDistance: '10' },
+    sodium: {}
+  }
   const options = shaderProfileOptions(COMPLEMENTARY, 'LOW')!
   const record: GraphicsRecord = {
     choice: 'auto',
@@ -202,59 +335,177 @@ describe('quando aplicar os shaders', () => {
   }
   const base: ShaderPlanInput = {
     choice: 'auto',
-    tier: 'medio',
+    preset: 'medio',
     policy,
     record,
     iris: { shaderPack: policy.shader, enabled: true },
     txt: { ...options },
-    available: [policy.shader, 'MakeUp-UltraFast-9.6b.zip']
+    available: [policy.shader]
   }
   const plan = (over: Partial<ShaderPlanInput>) => planShaders({ ...base, ...over })
   // Como o Iris regrava o .txt depois de carregar: só o que difere do padrão do shader.
   const normalized = { SHADOW_QUALITY: '0', shadowDistance: '96.0', BLOCK_REFLECT_QUALITY: '1', LIGHTSHAFT_QUALI_DEFINE: '0', FXAA_DEFINE: '-1', ENTITY_SHADOW: '-1' }
+  const medium = { ...policy, profile: 'MEDIUM' }
 
   it('primeira vez aplica (iris.properties do pack sem shader escolhido)', () => {
-    expect(plan({ record: null, iris: { shaderPack: '', enabled: true }, txt: null }).action).toBe('apply')
+    expect(plan({ record: null, iris: { shaderPack: '', enabled: true }, txt: null })).toMatchObject({ action: 'apply', keep: {}, keepEnabled: null })
     expect(plan({ record: null, iris: null, txt: null }).action).toBe('apply')
   })
 
   it('quem já tinha escolhido um shader antes do launcher fazer isso é respeitado', () => {
-    expect(plan({ record: null, iris: { shaderPack: 'BSL_v10.zip', enabled: true }, available: ['BSL_v10.zip'] })).toMatchObject({ action: 'keep', customized: true })
+    expect(plan({ record: null, iris: { shaderPack: 'BSL_v10.zip', enabled: true }, available: ['BSL_v10.zip', policy.shader] })).toMatchObject({
+      action: 'keep',
+      customized: true
+    })
   })
 
   it('nada mudou, ou o Iris só limpou o .txt: não mexe', () => {
     expect(plan({})).toMatchObject({ action: 'keep', customized: false })
     expect(plan({ txt: normalized })).toMatchObject({ action: 'keep', customized: false })
+    expect(plan({ txt: {} })).toMatchObject({ action: 'keep', customized: false })
   })
 
-  it('o jogador mexeu no jogo: respeita, mesmo se a faixa do PC mudar depois', () => {
+  it('o jogador mexeu no jogo e nada mais mudou: respeita', () => {
     expect(plan({ txt: { ...normalized, SHADOW_QUALITY: '2' } })).toMatchObject({ action: 'keep', customized: true })
     expect(plan({ txt: { ...normalized, BLOOM_STRENGTH: '0.5' } })).toMatchObject({ action: 'keep', customized: true })
-    expect(plan({ txt: {} })).toMatchObject({ action: 'keep', customized: true }) // botão Redefinir do Iris
     expect(plan({ iris: { shaderPack: policy.shader, enabled: false } })).toMatchObject({ action: 'keep', customized: true }) // tecla K
-    expect(plan({ iris: { shaderPack: 'MakeUp-UltraFast-9.6b.zip', enabled: true } })).toMatchObject({ action: 'keep', customized: true })
-    expect(plan({ record: { ...record, customized: true }, tier: 'forte', policy: { ...policy, profile: 'MEDIUM' } })).toMatchObject({ action: 'keep' })
+    expect(plan({ iris: { shaderPack: 'BSL_v10.zip', enabled: true }, available: [policy.shader, 'BSL_v10.zip'] })).toMatchObject({
+      action: 'keep',
+      customized: true
+    })
   })
 
-  it('PC trocou de faixa ou o pack mudou o perfil: aplica de novo', () => {
-    expect(plan({ tier: 'forte', policy: { ...policy, profile: 'MEDIUM' } }).action).toBe('apply')
-    expect(plan({ policy: { ...policy, profile: 'VERYLOW' } }).action).toBe('apply')
+  it('nível ou pack mudou: aplica o preset novo, mas cada opção que o jogador mexeu continua dele', () => {
+    const txt = { ...normalized, SHADOW_QUALITY: '2', WAVING_LEAVES: 'false' }
+    expect(plan({ preset: 'alto', policy: medium, txt })).toEqual({
+      action: 'apply',
+      reason: { key: 'shaderWhy.tierChanged', preset: 'alto' },
+      keep: { SHADOW_QUALITY: '2', WAVING_LEAVES: 'false' },
+      keepEnabled: null
+    })
+    expect(plan({ policy: { ...policy, profile: 'VERYLOW' }, iris: { shaderPack: policy.shader, enabled: false } })).toMatchObject({
+      action: 'apply',
+      reason: { key: 'shaderWhy.packChanged' },
+      keep: {},
+      keepEnabled: false
+    })
+    expect(plan({ policy: { ...policy, shaderOptions: { WAVING_LEAVES: 'false' } } }).action).toBe('apply')
   })
 
-  it('shader atualizado pelo pack: sem ajuste do jogador aplica a versão nova; com ajuste, migra mantendo os ajustes', () => {
+  it('registro de launcher antigo (faixa e chave sem opções extras) aplica uma vez, com os ajustes do jogador', () => {
+    const old = { ...record, tier: 'medio' as const, policyKey: `${policy.shader}|LOW|true`, customized: true }
+    expect(plan({ record: old, txt: { ...normalized, WAVING_PLANTS: 'false' } })).toMatchObject({
+      action: 'apply',
+      reason: { key: 'shaderWhy.packChanged' },
+      keep: { WAVING_PLANTS: 'false' }
+    })
+    expect(plan({ record: { ...record, tier: 'forte' }, preset: 'alto', policy: medium }).action).toBe('apply')
+  })
+
+  it('pack atualizou o Complementary: o preset vai para a versão nova com os ajustes do jogador', () => {
     const newer = { ...policy, shader: 'ComplementaryReimagined_r5.11.zip' }
-    expect(plan({ policy: newer, available: [newer.shader] }).action).toBe('apply')
-    expect(plan({ record: { ...record, customized: true }, policy: newer, available: [newer.shader] })).toEqual({
-      action: 'migrate',
-      from: 'ComplementaryReimagined_r5.10.1.zip',
-      to: 'ComplementaryReimagined_r5.11.zip'
+    expect(plan({ policy: newer, available: [newer.shader], txt: { ...normalized, SHADOW_QUALITY: '2' } })).toEqual({
+      action: 'apply',
+      reason: { key: 'shaderWhy.packChanged' },
+      keep: { SHADOW_QUALITY: '2' },
+      keepEnabled: null
+    })
+  })
+
+  it('shader escolhido pelo jogador e atualizado pelo pack: segue para a versão nova', () => {
+    expect(
+      plan({ iris: { shaderPack: 'BSL_v10.zip', enabled: true }, available: [policy.shader, 'BSL_v10.1.zip'] })
+    ).toEqual({ action: 'migrate', from: 'BSL_v10.zip', to: 'BSL_v10.1.zip' })
+  })
+
+  it('saída do MakeUp: shader que o pack tirou vira o Complementary do preset', () => {
+    const available = [policy.shader]
+    const makeup = 'MakeUp-UltraFast-9.6b.zip'
+    // Registro antigo que aplicou o MakeUp.
+    const old: GraphicsRecord = { ...record, tier: 'fraco', shaderPack: makeup, profile: 'shadowless_low', policyKey: `${makeup}|shadowless_low|true` }
+    expect(plan({ record: old, iris: { shaderPack: makeup, enabled: true }, available, txt: {} })).toMatchObject({
+      action: 'apply',
+      reason: { key: 'shaderWhy.shaderGone' },
+      keep: {}
+    })
+    // O jogador tinha escolhido o MakeUp no jogo.
+    expect(plan({ iris: { shaderPack: makeup, enabled: true }, available })).toMatchObject({ action: 'apply', reason: { key: 'shaderWhy.shaderGone' } })
+    // Sem registro (instalado antes do launcher cuidar dos shaders).
+    expect(plan({ record: null, iris: { shaderPack: makeup, enabled: true }, available, txt: null })).toMatchObject({
+      action: 'apply',
+      reason: { key: 'shaderWhy.shaderGone' }
     })
   })
 
   it('escolha mudada no launcher ou "Restaurar recomendado" passam por cima dos ajustes do jogo', () => {
-    const custom = { ...record, customized: true }
-    expect(plan({ record: custom, choice: 'fraco' }).action).toBe('apply')
-    expect(plan({ record: { ...custom, force: true } }).action).toBe('apply')
+    const txt = { ...normalized, SHADOW_QUALITY: '2' }
+    expect(plan({ choice: 'baixo', preset: 'baixo', txt })).toMatchObject({ action: 'apply', keep: {}, keepEnabled: null })
+    expect(plan({ record: { ...record, force: true }, txt })).toMatchObject({ action: 'apply', keep: {}, reason: { key: 'shaderWhy.restore' } })
+  })
+})
+
+describe('opções de vídeo', () => {
+  const preset = (options: Record<string, string>, sodium: Record<string, string> = {}): PresetPolicy => ({
+    shader: 'C.zip',
+    profile: 'LOW',
+    enabled: true,
+    shaderOptions: {},
+    options,
+    sodium
+  })
+
+  it('gráficos vêm do preset da placa; distância, entidades e partículas, do preset do processador', () => {
+    const main = preset({ renderDistance: '12', graphicsMode: '1', entityDistanceScaling: '1.0', mipmapLevels: '4' }, { 'quality.leaves_quality': 'DEFAULT' })
+    const detail = preset({ renderDistance: '8', graphicsMode: '0', entityDistanceScaling: '0.6', particles: '1' })
+    expect(targetVideo(main, detail)).toEqual({
+      'options:renderDistance': '8',
+      'options:graphicsMode': '1',
+      'options:entityDistanceScaling': '0.6',
+      'options:mipmapLevels': '4',
+      'options:particles': '1',
+      'sodium:quality.leaves_quality': 'DEFAULT'
+    })
+  })
+
+  const baseline = { 'options:renderDistance': '12', 'options:particles': '0', 'sodium:quality.leaves_quality': 'DEFAULT' }
+  const target = { 'options:renderDistance': '10', 'options:particles': '1', 'sodium:quality.leaves_quality': 'FAST' }
+
+  it('primeira vez: o que está no padrão do pack recebe o preset; o que o jogador mudou fica', () => {
+    const current = { 'options:renderDistance': '12', 'options:particles': '2', 'sodium:quality.leaves_quality': null }
+    expect(planVideo(current, target, null, baseline, false)).toEqual({
+      set: { 'options:renderDistance': '10', 'sodium:quality.leaves_quality': 'FAST' },
+      kept: ['options:particles']
+    })
+  })
+
+  it('depois: compara com o que o launcher gravou; mesmo valor escrito de outro jeito não conta como mudança', () => {
+    const applied = { 'options:renderDistance': '10', 'options:particles': '1', 'sodium:quality.leaves_quality': 'FAST' }
+    const next = { 'options:renderDistance': '12', 'options:particles': '0', 'sodium:quality.leaves_quality': 'DEFAULT' }
+    expect(planVideo({ 'options:renderDistance': '10', 'options:particles': '1.0', 'sodium:quality.leaves_quality': '"FAST"' }, next, applied, baseline, false)).toEqual({
+      set: next,
+      kept: []
+    })
+    expect(planVideo({ 'options:renderDistance': '16', 'options:particles': '1', 'sodium:quality.leaves_quality': 'FAST' }, next, applied, baseline, false)).toEqual({
+      set: { 'options:particles': '0', 'sodium:quality.leaves_quality': 'DEFAULT' },
+      kept: ['options:renderDistance']
+    })
+  })
+
+  it('jogador já no valor do preset não aparece como mantido; Restaurar aplica tudo', () => {
+    const current = { 'options:renderDistance': '10', 'options:particles': '2', 'sodium:quality.leaves_quality': 'FAST' }
+    expect(planVideo(current, target, null, baseline, false)).toEqual({ set: {}, kept: ['options:particles'] })
+    expect(planVideo(current, target, null, baseline, true)).toEqual({ set: { 'options:particles': '1' }, kept: [] })
+  })
+
+  it('caminho no JSON do Sodium, mantendo o tipo do valor', () => {
+    const data: Record<string, unknown> = { quality: { leaves_quality: 'DEFAULT', enable_vignette: true }, performance: { chunk_builder_threads: 0 } }
+    expect(readJsonPath(data, 'quality.leaves_quality')).toBe('DEFAULT')
+    expect(readJsonPath(data, 'quality.nada')).toBeNull()
+    writeJsonPath(data, 'quality.leaves_quality', 'FAST')
+    writeJsonPath(data, 'quality.enable_vignette', 'false')
+    writeJsonPath(data, 'performance.chunk_builder_threads', '2')
+    writeJsonPath(data, 'novo.caminho', 'X')
+    expect(data).toEqual({ quality: { leaves_quality: 'FAST', enable_vignette: false }, performance: { chunk_builder_threads: 2 }, novo: { caminho: 'X' } })
   })
 })
 

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
+import { readdir } from 'node:fs/promises'
 import { cpus, totalmem } from 'node:os'
 import { promisify } from 'node:util'
-import { isVirtualAdapter, vendorOf, type GpuInfo, type HardwareInfo, type HardwareVerdict } from '@shared/graphics'
+import { isVirtualAdapter, vendorOf, type DisplayInfo, type GpuInfo, type HardwareInfo, type HardwareVerdict } from '@shared/graphics'
 
 const run = promisify(execFile)
 
@@ -17,7 +18,8 @@ $r = @(Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e96
   $p = Get-ItemProperty $_.PSPath
   if ($p.DriverDesc) { [pscustomobject]@{ d=$p.DriverDesc; q=$p.'HardwareInformation.qwMemorySize'; m=$p.'HardwareInformation.MemorySize'; dev=$p.MatchingDeviceId } }
 })
-@{ a=$a; r=$r } | ConvertTo-Json -Compress -Depth 4
+$b = @(Get-CimInstance Win32_Battery).Count
+@{ a=$a; r=$r; b=$b } | ConvertTo-Json -Compress -Depth 4
 `
 
 interface WinAdapter {
@@ -61,13 +63,47 @@ export function parseWindowsGpus(json: string): GpuInfo[] {
   return out
 }
 
-async function windowsGpus(): Promise<GpuInfo[]> {
+/** Quantas baterias o script achou (0 = desktop). Exportado para teste. */
+export function parseWindowsBattery(json: string): boolean {
+  const data = JSON.parse(json) as { b?: number | null }
+  return typeof data.b === 'number' && data.b > 0
+}
+
+async function windowsHardware(): Promise<{ gpus: GpuInfo[]; battery: boolean }> {
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WINDOWS_GPU_SCRIPT], {
     windowsHide: true,
     timeout: 20_000,
     maxBuffer: 1024 * 1024
   })
-  return parseWindowsGpus(stdout.trim() || '{}')
+  const json = stdout.trim() || '{}'
+  return { gpus: parseWindowsGpus(json), battery: parseWindowsBattery(json) }
+}
+
+async function linuxBattery(): Promise<boolean> {
+  const list = await readdir('/sys/class/power_supply').catch(() => [] as string[])
+  return list.some((n) => /^BAT/i.test(n))
+}
+
+async function macBattery(): Promise<boolean> {
+  try {
+    const { stdout } = await run('pmset', ['-g', 'batt'], { timeout: 5000 })
+    return /InternalBattery/i.test(stdout)
+  } catch {
+    return false
+  }
+}
+
+/** Monitor principal em pixels físicos (o tamanho do Electron vem em pixels lógicos, sem a escala do Windows). */
+async function primaryDisplay(): Promise<DisplayInfo | null> {
+  try {
+    const { screen } = await import('electron')
+    const d = screen.getPrimaryDisplay()
+    const width = Math.round(d.size.width * d.scaleFactor)
+    const height = Math.round(d.size.height * d.scaleFactor)
+    return width > 0 && height > 0 ? { width, height, refreshHz: Math.round(d.displayFrequency || 60) } : null
+  } catch {
+    return null
+  }
 }
 
 async function linuxGpus(): Promise<GpuInfo[]> {
@@ -97,21 +133,25 @@ async function macGpus(): Promise<GpuInfo[]> {
 
 let cached: Promise<HardwareInfo> | null = null
 
-/** Lê o hardware uma vez por sessão do launcher (a consulta ao Windows leva 1 a 2 segundos). */
-export function detectHardware(): Promise<HardwareInfo> {
+/**
+ * Lê o hardware uma vez por sessão do launcher (a consulta ao Windows leva 1 a 2 segundos). O monitor é lido
+ * a cada chamada: o jogador pode trocar de monitor com o launcher aberto. A medição da placa vem do config.
+ */
+export async function detectHardware(benchmark?: HardwareInfo['benchmark']): Promise<HardwareInfo> {
   cached ??= (async () => {
     let gpus: GpuInfo[] = []
+    let battery = false
     try {
-      if (process.platform === 'win32') gpus = await windowsGpus()
-      else if (process.platform === 'linux') gpus = await linuxGpus()
-      else if (process.platform === 'darwin') gpus = await macGpus()
+      if (process.platform === 'win32') ({ gpus, battery } = await windowsHardware())
+      else if (process.platform === 'linux') [gpus, battery] = await Promise.all([linuxGpus(), linuxBattery()])
+      else if (process.platform === 'darwin') [gpus, battery] = await Promise.all([macGpus(), macBattery()])
     } catch (err) {
       console.error('Não consegui ler a placa de vídeo:', err)
     }
     const cpu = cpus()
-    return { gpus, ramMb: Math.round(totalmem() / 1048576), threads: cpu.length, cpu: cpu[0]?.model.trim() ?? '' }
+    return { gpus, battery, ramMb: Math.round(totalmem() / 1048576), threads: cpu.length, cpu: cpu[0]?.model.trim() ?? '' }
   })()
-  return cached
+  return { ...(await cached), display: await primaryDisplay(), benchmark: benchmark ?? null }
 }
 
 const GPU_PREF_KEY = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'

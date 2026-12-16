@@ -1,4 +1,4 @@
-import type { GraphicsChoice, GraphicsTier, Reason } from './graphics'
+import type { GraphicsChoice, GraphicsPreset, GraphicsTier, Reason } from './graphics'
 import type { Language } from './i18n'
 
 export type SkinModel = 'classic' | 'slim'
@@ -48,8 +48,10 @@ export interface AppConfig {
   miraiCape: boolean
   /** Volume dos sons da interface, de 0 (mudo) a 1. */
   uiVolume: number
-  /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, RAM e processador. */
+  /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, processador, RAM e monitor. */
   graphicsTier: GraphicsChoice
+  /** Medição do launcher para uma placa fora da tabela (só vale para a placa de mesmo nome). */
+  gpuBenchmark?: { gpu: string; score: number; at: number } | null
   /** Idioma da interface (e das mensagens do launcher). Padrão: português. */
   language: Language
 }
@@ -99,7 +101,7 @@ export interface PackFile {
   overwrite?: boolean
 }
 
-/** Shader de uma faixa de PC. */
+/** Shader de uma faixa de PC (esquema antigo, client.graphics: só para launchers até a 2.3). */
 export interface PackGraphicsTier {
   /** Caminho no pack (shaderpacks/...zip). */
   shader: string
@@ -111,11 +113,47 @@ export interface PackGraphicsTier {
   renderDistance?: number
 }
 
-/** Padrões do lado do jogador: texture packs ligados e gráficos por faixa de PC. */
+/** Um nível de gráficos do pack (client.presets): shader, perfil e opções de vídeo. */
+export interface PackPreset {
+  /** Caminho no pack (shaderpacks/...zip). */
+  shader: string
+  /** Perfil do próprio shader (profile.<nome> no shaders.properties). */
+  profile: string
+  /** false = shader escolhido, mas desligado. */
+  enabled?: boolean
+  /** Opções do shader por cima do perfil. */
+  shaderOptions?: Record<string, string>
+  /** Linhas do options.txt (valor como fica no arquivo, ex.: renderClouds -> "\"fast\""). */
+  options?: Record<string, string>
+  /** config/sodium-options.json, por caminho ("quality.leaves_quality"). */
+  sodium?: Record<string, string>
+}
+
+/** Mapa de teclas do pack (client.keybinds): o launcher aplica preservando o que o jogador mudou. */
+export interface PackKeybinds {
+  /** Sobe a cada mudança do mapa. */
+  revision: number
+  /** Ação (sem o "key_" do options.txt) -> tecla ("key.keyboard.b", "key.keyboard.b:SHIFT", "key.keyboard.unknown"). */
+  keys: Record<string, string>
+  /** Teclas que o pack aplicava antes deste mapa existir: a referência para saber o que o jogador mudou. */
+  baseline?: Record<string, string>
+  /** Prefixos de ações que só valem com uma tela aberta (não colidem com as do mundo). */
+  guiOnly?: string[]
+  /** Prefixos de ações que só valem dentro de um veículo. */
+  vehicleOnly?: string[]
+  /** Prefixos de ações que dividem a tecla com outras de propósito (não contam como conflito). */
+  shared?: string[]
+}
+
+/** Padrões do lado do jogador: texture packs ligados, gráficos por nível e teclas. */
 export interface PackClientDefaults {
   /** Caminhos (resourcepacks/...zip) ligados por padrão, na ordem (o último fica por cima). */
   resourcePacks: string[]
   graphics?: Record<GraphicsTier, PackGraphicsTier>
+  presets?: Record<GraphicsPreset, PackPreset>
+  /** Valores de vídeo que o pack usava antes dos presets ("options:renderDistance" -> "12"): referência da 1ª vez. */
+  videoBaseline?: Record<string, string>
+  keybinds?: PackKeybinds
 }
 
 export interface PackManifest {
@@ -319,15 +357,32 @@ export interface AppInfo {
 
 /** Situação dos gráficos para a tela de configurações. */
 export interface GraphicsStatus {
-  hardware: { gpus: string[]; ramMb: number; threads: number; cpu: string } | null
-  detected: { tier: GraphicsTier; reasons: Reason[]; hybrid: boolean } | null
+  hardware: {
+    gpus: string[]
+    ramMb: number
+    threads: number
+    cpu: string
+    display: { width: number; height: number; refreshHz: number } | null
+    laptop: boolean
+  } | null
+  detected: {
+    preset: GraphicsPreset
+    detailPreset: GraphicsPreset
+    reasons: Reason[]
+    hybrid: boolean
+    scores: { gpu: number | null; budget: number; cpu: number; source: 'table' | 'benchmark' | 'vram' | 'none' }
+    /** Placa fora da tabela, PC não híbrido: a tela oferece medir. */
+    needsBenchmark: boolean
+    /** Nome da placa usada na decisão. */
+    gpu: string | null
+  } | null
   choice: GraphicsChoice
   /** O pack ativo traz gráficos automáticos. */
   packHasGraphics: boolean
-  /** O que cada faixa usa no pack ativo (nome do shader e perfil). */
-  tiers: Partial<Record<GraphicsTier, { shader: string; profile: string; enabled: boolean }>>
+  /** O que cada nível usa no pack ativo. */
+  presets: Partial<Record<GraphicsPreset, { shader: string; profile: string; enabled: boolean; renderDistance: string | null }>>
   /** Última aplicação na instância do pack. */
-  applied: { tier: GraphicsTier; shader: string; profile: string; enabled: boolean; customized: boolean; pendingRestore: boolean; at: number } | null
+  applied: { preset: string; shader: string; profile: string; enabled: boolean; customized: boolean; pendingRestore: boolean; at: number } | null
 }
 
 export const DEFAULT_SESSION_PORT = 25585

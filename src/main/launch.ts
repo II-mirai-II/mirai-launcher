@@ -13,6 +13,7 @@ import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
 import { emit, runTask } from './events'
 import { applyClientDefaults } from './graphics'
+import { applyKeybinds } from './keybinds'
 import { getInstance, isInstalled } from './instances'
 import { ensureJava } from './java'
 import { prepareJavaArgs } from './java-args'
@@ -110,7 +111,16 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
       const packState = await readPackState(gamePath)
       if (packState?.client) {
         progress('graphics', t('progress.graphics'))
-        await applyClientDefaults({ instanceDir: gamePath, state: packState, choice: cfg.graphicsTier, minecraft: inst.minecraft, javaExe: java.runtime.path, log })
+        await applyClientDefaults({
+          instanceDir: gamePath,
+          state: packState,
+          choice: cfg.graphicsTier,
+          minecraft: inst.minecraft,
+          javaExe: java.runtime.path,
+          benchmark: cfg.gpuBenchmark,
+          log
+        })
+        await applyKeybinds(gamePath, packState, log)
       }
     }
     await applyGameLanguage(gamePath, cfg.language)

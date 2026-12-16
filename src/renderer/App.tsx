@@ -12,6 +12,7 @@ import { Versions } from './pages/Versions'
 import { Welcome } from './pages/Welcome'
 import { LANGUAGE_LOCALES, setActiveLanguage } from '@shared/i18n'
 import { useLanguage, useT } from './i18n'
+import { benchmarkGpu } from './gpu-benchmark'
 import { installUiSounds, setUiVolume, sfx } from './sound'
 import { useStore, type Page } from './store'
 
@@ -71,6 +72,23 @@ export function App() {
     document.documentElement.lang = LANGUAGE_LOCALES[language]
     setActiveLanguage(language)
   }, [language])
+
+  // Placa fora da tabela do launcher (e PC sem vídeo duplo): mede uma vez, em segundo plano, depois que o menu
+  // abre. A nota fica no config e a próxima abertura do jogo já escolhe o nível com ela.
+  useEffect(() => {
+    if (!ready || updating || packUpdating) return
+    const timer = setTimeout(() => {
+      void window.mirai
+        .invoke('graphics:status')
+        .then(async (s) => {
+          if (!s.detected?.needsBenchmark || !s.detected.gpu || useStore.getState().game.running) return
+          const score = await benchmarkGpu()
+          if (score !== null) await window.mirai.invoke('graphics:benchmark', { gpu: s.detected.gpu, score })
+        })
+        .catch(() => undefined)
+    }, 4000)
+    return () => clearTimeout(timer)
+  }, [ready, updating, packUpdating])
 
   // Esc volta ao menu, como no jogo.
   useEffect(() => {

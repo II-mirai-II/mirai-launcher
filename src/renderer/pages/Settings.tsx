@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { GRAPHICS_TIERS, reasonText, TIER_KEY, type GraphicsChoice, type GraphicsTier } from '@shared/graphics'
+import { GRAPHICS_PRESETS, isGraphicsPreset, PRESET_KEY, reasonText, type GraphicsChoice, type GraphicsPreset } from '@shared/graphics'
 import type { GraphicsStatus } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { Badge, Button, Card, Field, PageHeader, Select, Toggle } from '../components/ui'
 import { JavaCard } from '../components/JavaCard'
+import { benchmarkGpu } from '../gpu-benchmark'
 import { setUiVolume, sfx } from '../sound'
 import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
@@ -58,12 +59,17 @@ function SoundCard() {
   )
 }
 
-/** Shader por faixa de PC: mostra o que foi detectado, deixa trocar a faixa e restaurar o recomendado. */
+/**
+ * Gráficos do modpack: a análise do PC (placa, processador, RAM, monitor), o nível recomendado e o que cada
+ * nível aplica. Deixa trocar o nível, restaurar o recomendado e medir uma placa que a tabela não conhece.
+ */
 function GraphicsCard() {
   const choice = useStore((s) => s.config?.graphicsTier ?? 'auto')
   const saveConfig = useStore((s) => s.saveConfig)
   const [status, setStatus] = useState<GraphicsStatus | null>(null)
   const [busy, setBusy] = useState(false)
+  const [measuring, setMeasuring] = useState(false)
+  const [measureFailed, setMeasureFailed] = useState(false)
   const t = useT()
 
   useEffect(() => {
@@ -77,20 +83,32 @@ function GraphicsCard() {
     }
   }, [choice])
 
-  const describe = (tier: GraphicsTier): string => {
-    const p = status?.tiers[tier]
-    if (!p) return ''
-    return p.enabled ? t('settings.shaderProfile', { shader: p.shader, profile: p.profile }) : t('settings.shadersOff')
+  const label = (p: GraphicsPreset): string => t(PRESET_KEY[p])
+  const describe = (p: GraphicsPreset): string => {
+    const info = status?.presets[p]
+    if (!info) return ''
+    const rd = info.renderDistance ?? '?'
+    return info.enabled ? t('settings.presetLine', { shader: `${info.shader} ${info.profile}`, rd }) : t('settings.presetOff', { rd })
   }
-  const label = (tier: GraphicsTier): string => t(TIER_KEY[tier])
-  const detected = status?.detected?.tier
+  const detected = status?.detected
+  const hw = status?.hardware
   const applied = status?.applied
 
+  const measure = async (): Promise<void> => {
+    if (!detected?.gpu) return
+    setMeasuring(true)
+    setMeasureFailed(false)
+    const score = await benchmarkGpu().catch(() => null)
+    if (score === null) setMeasureFailed(true)
+    else {
+      const s = await attempt(() => window.mirai.invoke('graphics:benchmark', { gpu: detected.gpu!, score }))
+      if (s) setStatus(s)
+    }
+    setMeasuring(false)
+  }
+
   return (
-    <Card
-      title={t('settings.graphics')}
-      subtitle={t('settings.graphicsHint')}
-    >
+    <Card title={t('settings.graphics')} subtitle={t('settings.graphicsHint')}>
       {!status ? (
         <p className="text-sm text-muted">{t('settings.analyzing')}</p>
       ) : !status.packHasGraphics ? (
@@ -99,30 +117,43 @@ function GraphicsCard() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">{t('settings.thisPc')}</span>
-            {detected && <Badge tone="accent">{label(detected)}</Badge>}
+            {detected && <Badge tone="accent">{label(detected.preset)}</Badge>}
+            {hw?.laptop && <Badge>{t('settings.laptop')}</Badge>}
           </div>
-          {status.detected && (
+          {detected && (
             <ul className="space-y-0.5 text-xs text-muted">
-              {status.detected.reasons.map((r) => (
-                <li key={r.key}>{reasonText(r, t)}</li>
+              {detected.reasons.map((r, i) => (
+                <li key={`${r.key}-${i}`}>{reasonText(r, t)}</li>
               ))}
-              {status.hardware && (
-                <li>
-                  {t('settings.ramThreads', { ram: (status.hardware.ramMb / 1024).toFixed(0), threads: status.hardware.threads })}
-                </li>
+              {hw && <li>{t('settings.cpuLine', { cpu: hw.cpu || '?', score: detected.scores.cpu })}</li>}
+              {hw && <li>{t('settings.ramThreads', { ram: (hw.ramMb / 1024).toFixed(0), threads: hw.threads })}</li>}
+              {hw?.display && (
+                <li>{t('settings.displayLine', { res: `${hw.display.width}×${hw.display.height}`, hz: hw.display.refreshHz })}</li>
               )}
-              {status.detected.hybrid && <li>{t('settings.hybrid')}</li>}
+              <li>{t('settings.budget', { budget: detected.scores.budget })}</li>
+              {detected.detailPreset !== detected.preset && <li>{t('settings.detailCap', { preset: label(detected.detailPreset) })}</li>}
+              {detected.hybrid && <li>{t('settings.hybrid')}</li>}
             </ul>
+          )}
+          {detected && (detected.needsBenchmark || detected.scores.source === 'benchmark') && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
+              <span className="text-xs text-muted">
+                {measuring ? t('settings.benchmarking') : measureFailed ? t('settings.benchmarkFailed') : t('settings.benchmarkHint')}
+              </span>
+              <Button busy={measuring} onClick={() => void measure()}>
+                {detected.scores.source === 'benchmark' ? t('settings.benchmarkAgain') : t('settings.benchmark')}
+              </Button>
+            </div>
           )}
           <Field label={t('settings.quality')}>
             <Select value={choice} onChange={(e) => void saveConfig({ graphicsTier: e.target.value as GraphicsChoice })}>
               <option value="auto">
                 {t('settings.auto')}
-                {detected ? ` (${label(detected)}: ${describe(detected)})` : ''}
+                {detected ? ` (${label(detected.preset)}: ${describe(detected.preset)})` : ''}
               </option>
-              {GRAPHICS_TIERS.map((tier) => (
-                <option key={tier} value={tier}>
-                  {label(tier)}: {describe(tier)}
+              {GRAPHICS_PRESETS.map((p) => (
+                <option key={p} value={p}>
+                  {label(p)}: {describe(p)}
                 </option>
               ))}
             </Select>
@@ -135,25 +166,24 @@ function GraphicsCard() {
                   ? t('settings.customized')
                   : t('settings.inUse', {
                       what: applied.enabled ? t('settings.shaderProfile', { shader: applied.shader, profile: applied.profile }) : t('settings.shadersOff'),
-                      tier: label(applied.tier)
+                      preset: isGraphicsPreset(applied.preset) ? label(applied.preset) : applied.preset
                     })}
               </span>
-              {applied.customized &&
-                (applied.pendingRestore ? (
-                  <span className="text-xs text-muted">{t('settings.restoreNext')}</span>
-                ) : (
-                  <Button
-                    busy={busy}
-                    onClick={async () => {
-                      setBusy(true)
-                      const s = await attempt(() => window.mirai.invoke('graphics:restore'))
-                      if (s) setStatus(s)
-                      setBusy(false)
-                    }}
-                  >
-                    {t('settings.restore')}
-                  </Button>
-                ))}
+              {applied.pendingRestore ? (
+                <span className="text-xs text-muted">{t('settings.restoreNext')}</span>
+              ) : (
+                <Button
+                  busy={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    const s = await attempt(() => window.mirai.invoke('graphics:restore'))
+                    if (s) setStatus(s)
+                    setBusy(false)
+                  }}
+                >
+                  {t('settings.restore')}
+                </Button>
+              )}
             </div>
           )}
         </div>

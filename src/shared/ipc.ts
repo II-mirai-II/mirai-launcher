@@ -96,10 +96,12 @@ export interface IpcInvokeMap {
   'game:stop': { req: void; res: void }
   'game:state': { req: void; res: GameState }
 
-  /** Placa de vídeo detectada, faixa do PC e o que foi aplicado no pack ativo. */
+  /** Análise do PC, nível recomendado e o que foi aplicado no pack ativo. */
   'graphics:status': { req: void; res: GraphicsStatus }
-  /** Aplica o perfil recomendado de novo na próxima abertura, mesmo com ajustes feitos no jogo. */
+  /** Aplica o preset recomendado de novo na próxima abertura, mesmo com ajustes feitos no jogo. */
   'graphics:restore': { req: void; res: GraphicsStatus }
+  /** Guarda a medição de uma placa fora da tabela (nota na escala GTX 1060 = 100). */
+  'graphics:benchmark': { req: { gpu: string; score: number }; res: GraphicsStatus }
 
   'dedicated:create': { req: DedicatedRequest; res: DedicatedResult }
   'dialog:pickDir': { req: { title?: string }; res: string | null }

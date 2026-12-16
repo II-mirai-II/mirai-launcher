@@ -145,12 +145,17 @@ const handlers: Handlers = {
 
   'graphics:status': async () => {
     const { dir, state } = await activePack()
-    return graphicsStatus(getConfig().graphicsTier, dir, state)
+    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
   },
   'graphics:restore': async () => {
     const { dir, state } = await activePack()
     if (dir) await requestGraphicsRestore(dir)
-    return graphicsStatus(getConfig().graphicsTier, dir, state)
+    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
+  },
+  'graphics:benchmark': async ({ gpu, score }) => {
+    await updateConfig({ gpuBenchmark: { gpu, score, at: Date.now() } })
+    const { dir, state } = await activePack()
+    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
   },
 
   'dedicated:create': (req) => createDedicatedServer(req),

@@ -1,26 +1,33 @@
-import { createHash } from 'node:crypto'
 import { copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   applyResourcePacks,
   classifyHardware,
+  GRAPHICS_PRESETS,
   isPackCompatible,
-  resourcePackFormat,
+  PRESET_KEY,
+  PRESET_LEGACY_TIER,
   parseProperties,
   planShaders,
+  planVideo,
   policyKey,
+  readJsonPath,
   readOption,
+  reasonText,
+  resourcePackFormat,
   setOption,
   setProperties,
   shaderProfileOptions,
-  reasonText,
-  TIER_KEY,
+  targetVideo,
+  videoKey,
+  writeJsonPath,
   writeProperties,
   type GraphicsChoice,
+  type GraphicsPreset,
   type GraphicsRecord,
-  type GraphicsTier,
+  type HardwareInfo,
   type IrisState,
-  type TierPolicy
+  type PresetPolicy
 } from '@shared/graphics'
 import type { GraphicsStatus, PackState } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
@@ -31,12 +38,14 @@ import { readZipEntry } from './unzip'
 /**
  * Padrões do jogador aplicados a cada abertura do jogo, depois da sincronização do pack:
  *  - texture packs do pack ligados (uma vez cada; quem o jogador desligar continua desligado);
- *  - shader e perfil pela faixa do PC (placa de vídeo, RAM, processador) ou pela escolha no launcher.
+ *  - preset de gráficos pelo PC (placa de vídeo, processador, RAM, monitor) ou pela escolha no launcher:
+ *    shader e perfil, opções de vídeo do options.txt e do Sodium. O que o jogador mudar no jogo continua dele.
  * Nada aqui pode impedir o jogo de abrir: qualquer falha vira só uma linha no log.
  */
 
 const RECORD_FILE = '.mirai-graphics.json'
 const IRIS_FILE = 'config/iris.properties'
+const SODIUM_FILE = 'config/sodium-options.json'
 /** Lista inicial do options.txt quando o jogo ainda não gravou a dele (os packs obrigatórios o jogo põe sozinho). */
 const BASE_RESOURCE_PACKS = ['vanilla', 'mod_resources']
 
@@ -50,20 +59,29 @@ async function readText(path: string): Promise<string | null> {
   }
 }
 
-function sha1(text: string): string {
-  return createHash('sha1').update(text).digest('hex')
-}
-
 function irisState(text: string | null): IrisState | null {
   if (text === null) return null
   const p = parseProperties(text)
   return { shaderPack: p.get('shaderPack') ?? '', enabled: (p.get('enableShaders') ?? 'true').trim().toLowerCase() !== 'false' }
 }
 
-function policyFor(state: PackState, tier: GraphicsTier): TierPolicy | null {
-  const t = state.client?.graphics?.[tier]
-  if (!t) return null
-  return { shader: fileName(t.shader), profile: t.profile, enabled: t.enabled !== false, renderDistance: t.renderDistance }
+/** O que um nível aplica neste pack. Pack sem client.presets (versão antiga): a faixa equivalente, só o shader. */
+export function policyFor(state: PackState | null, preset: GraphicsPreset): PresetPolicy | null {
+  const client = state?.client
+  const p = client?.presets?.[preset]
+  if (p) {
+    return {
+      shader: fileName(p.shader),
+      profile: p.profile,
+      enabled: p.enabled !== false,
+      shaderOptions: p.shaderOptions ?? {},
+      options: p.options ?? {},
+      sodium: p.sodium ?? {}
+    }
+  }
+  const legacy = client?.graphics?.[PRESET_LEGACY_TIER[preset]]
+  if (!legacy) return null
+  return { shader: fileName(legacy.shader), profile: legacy.profile, enabled: legacy.enabled !== false, shaderOptions: {}, options: {}, sodium: {} }
 }
 
 /** "ComplementaryReimagined_r5.10.1.zip" -> "Complementary Reimagined". */
@@ -80,7 +98,7 @@ export function shaderDisplayName(file: string): string {
 interface RecordFile {
   /** Texture packs já ligados uma vez (nome sem versão): não são religados se o jogador desligar. */
   offeredPacks: string[]
-  /** Última aplicação de shader (null = ainda nenhuma). */
+  /** Última aplicação de gráficos (null = ainda nenhuma). */
   shaders: GraphicsRecord | null
 }
 
@@ -101,7 +119,16 @@ export interface ApplyArgs {
   minecraft: string
   /** java.exe que vai abrir o jogo (para mandar o jogo à placa dedicada em notebooks). */
   javaExe?: string
+  /** Medição salva de uma placa fora da tabela. */
+  benchmark?: HardwareInfo['benchmark']
   log: (line: string) => void
+}
+
+/** Nível a usar: o escolhido no launcher ou o da análise (shader) e o de detalhe (distância, entidades). */
+export function choosePresets(choice: GraphicsChoice, hw: HardwareInfo): { preset: GraphicsPreset; detail: GraphicsPreset; verdict: ReturnType<typeof classifyHardware> } {
+  const verdict = classifyHardware(hw)
+  if (choice !== 'auto') return { preset: choice, detail: choice, verdict }
+  return { preset: verdict.preset, detail: verdict.detailPreset, verdict }
 }
 
 export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
@@ -115,8 +142,6 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
 
   const optionsPath = join(instanceDir, 'options.txt')
   let options = (await readText(optionsPath)) ?? ''
-  // options.txt ainda igual ao do pack = primeira abertura (o jogo só regrava quando algo muda).
-  const optionsPristine = options !== '' && state.files['options.txt'] === sha1(options)
   let optionsChanged = false
 
   // ---- texture packs
@@ -148,18 +173,21 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
     log(`⚠ ${t('log.packFailed', { error: (err as Error).message })}`)
   }
 
-  // ---- shaders
-  if (client.graphics) {
+  // ---- gráficos
+  if (client.presets || client.graphics) {
     try {
-      const hw = await detectHardware()
-      const verdict = classifyHardware(hw)
-      const tier = choice === 'auto' ? verdict.tier : choice
-      const policy = policyFor(state, tier)
+      const hw = await detectHardware(args.benchmark)
+      const { preset, detail, verdict } = choosePresets(choice, hw)
+      const policy = policyFor(state, preset)
+      const detailPolicy = policyFor(state, detail) ?? policy
       log(
-        `${t(choice === 'auto' ? 'log.graphicsDetected' : 'log.graphicsChosen', { tier: t(TIER_KEY[tier]) })} ` +
+        `${t(choice === 'auto' ? 'log.graphicsDetected' : 'log.graphicsChosen', { preset: t(PRESET_KEY[preset]) })} ` +
           `${verdict.reasons.map((r) => reasonText(r, t)).join(' ')} RAM ${Math.round(hw.ramMb / 1024)} GB, ${hw.threads} threads.`
       )
-      if (policy) {
+      if (policy && detailPolicy) {
+        const force = Boolean(record?.force) || (record !== null && record.choice !== choice)
+
+        // ---- shader
         const irisPath = join(instanceDir, IRIS_FILE)
         const irisText = await readText(irisPath)
         const iris = irisState(irisText)
@@ -167,70 +195,109 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         const available = (await readdir(shaderDir).catch(() => [] as string[])).filter((f) => f.toLowerCase().endsWith('.zip'))
         const txtText = record?.shaderPack ? await readText(join(shaderDir, `${record.shaderPack}.txt`)) : null
         const txt = txtText === null ? null : Object.fromEntries(parseProperties(txtText))
-        const plan = planShaders({ choice, tier, policy, record, iris, txt, available })
+        const plan = planShaders({ choice, preset, policy, record, iris, txt, available })
 
         if (plan.action === 'apply') {
           const props = available.includes(policy.shader) ? await readZipEntry(join(shaderDir, policy.shader), 'shaders/shaders.properties') : null
-          const values = props ? shaderProfileOptions(props.toString('utf8'), policy.profile) : null
-          if (!values) {
+          const profile = props ? shaderProfileOptions(props.toString('utf8'), policy.profile) : null
+          if (!profile) {
             log(`⚠ ${t('log.profileMissing', { shader: policy.shader, profile: policy.profile })}`)
           } else {
+            const wanted = { ...profile, ...policy.shaderOptions }
+            const enabled = plan.keepEnabled ?? policy.enabled
             await writeFile(
               join(shaderDir, `${policy.shader}.txt`),
-              writeProperties(values, `Perfil ${policy.profile} escolhido pelo Mirai Launcher (${tier})`),
+              writeProperties({ ...wanted, ...plan.keep }, `Perfil ${policy.profile} escolhido pelo Mirai Launcher (${preset})`),
               'utf8'
             )
-            await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: policy.shader, enableShaders: String(policy.enabled) }), 'utf8')
-            let renderDistanceDone = record?.renderDistanceDone ?? false
-            if (!renderDistanceDone) {
-              const rd = policy.renderDistance
-              const current = Number(readOption(options, 'renderDistance') ?? NaN)
-              if (rd && optionsPristine && !(current <= rd)) {
-                options = setOption(options, 'renderDistance', String(rd))
-                optionsChanged = true
-                log(t('log.renderDistance', { chunks: rd }))
-              }
-              renderDistanceDone = true
-            }
+            await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: policy.shader, enableShaders: String(enabled) }), 'utf8')
+            const kept = Object.keys(plan.keep)
             record = {
+              ...(record ?? baseRecord(choice, preset, iris)),
               choice,
-              tier,
+              tier: preset,
               shaderPack: policy.shader,
               enabled: policy.enabled,
               profile: policy.profile,
-              options: values,
+              options: wanted,
               policyKey: policyKey(policy),
-              customized: false,
-              renderDistanceDone,
+              customized: kept.length > 0 || plan.keepEnabled !== null,
+              force: undefined,
               appliedAt: Date.now()
             }
             recordChanged = true
             log(
-              t(policy.enabled ? 'log.shaderApplied' : 'log.shaderAppliedOff', {
+              t(enabled ? 'log.shaderApplied' : 'log.shaderAppliedOff', {
                 shader: shaderDisplayName(policy.shader),
                 profile: policy.profile,
                 why: reasonText(plan.reason, t)
               })
             )
+            if (kept.length) log(t('log.shaderKeptOptions', { keys: kept.join(', ') }))
           }
         } else if (plan.action === 'migrate') {
           const fromTxt = join(shaderDir, `${plan.from}.txt`)
           const toTxt = join(shaderDir, `${plan.to}.txt`)
           if ((await readText(toTxt)) === null && (await readText(fromTxt)) !== null) await copyFile(fromTxt, toTxt)
           await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: plan.to }), 'utf8')
-          record = {
-            ...(record ?? baseRecord(choice, tier, iris)),
-            shaderPack: plan.to,
-            customized: true
-          }
+          record = { ...(record ?? baseRecord(choice, preset, iris)), shaderPack: plan.to, customized: true }
           recordChanged = true
           log(t('log.shaderMigrated', { shader: plan.to }))
         } else {
-          if (plan.customized && (!record || !record.customized)) {
-            record = { ...(record ?? baseRecord(choice, tier, iris)), customized: true }
+          if (record && record.customized !== plan.customized) {
+            record = { ...record, customized: plan.customized }
+            recordChanged = true
+          } else if (!record && plan.customized) {
+            record = { ...baseRecord(choice, preset, iris), customized: true }
             recordChanged = true
           }
           log(t(plan.customized ? 'log.shaderKept' : 'log.shaderUnchanged', { why: reasonText(plan.reason, t) }))
+        }
+
+        // ---- opções de vídeo (options.txt e Sodium)
+        const target = targetVideo(policy, detailPolicy)
+        const key = videoKey(preset, detail, policy, target)
+        if (Object.keys(target).length && (force || !record?.videoKey || record.videoKey !== key)) {
+          const sodiumPath = join(instanceDir, SODIUM_FILE)
+          const sodiumText = await readText(sodiumPath)
+          let sodium: Record<string, unknown> | null = null
+          try {
+            sodium = sodiumText === null ? null : (JSON.parse(sodiumText) as Record<string, unknown>)
+          } catch {
+            sodium = null
+          }
+          const current: Record<string, string | null> = {}
+          for (const k of Object.keys(target)) {
+            if (k.startsWith('options:')) current[k] = readOption(options, k.slice(8))
+            else current[k] = sodium ? readJsonPath(sodium, k.slice(7)) : null
+          }
+          const vplan = planVideo(current, target, record?.video ?? null, client.videoBaseline ?? {}, force)
+          const applied: Record<string, string> = { ...target }
+          const changed: string[] = []
+          for (const [k, v] of Object.entries(vplan.set)) {
+            if (k.startsWith('options:')) {
+              options = setOption(options, k.slice(8), v)
+              optionsChanged = true
+              changed.push(`${k.slice(8)}=${v}`)
+            } else if (sodium) {
+              writeJsonPath(sodium, k.slice(7), v)
+              changed.push(`${k.slice(7)}=${v}`)
+            } else {
+              // O Sodium ainda não criou o arquivo (primeira abertura): fica para a próxima vez.
+              delete applied[k]
+            }
+          }
+          if (sodium && Object.keys(vplan.set).some((k) => k.startsWith('sodium:'))) await writeFile(sodiumPath, JSON.stringify(sodium, null, 2), 'utf8')
+          const sodiumPending = Object.keys(target).some((k) => !(k in applied))
+          record = {
+            ...(record ?? baseRecord(choice, preset, iris)),
+            video: applied,
+            videoKey: sodiumPending ? undefined : key,
+            force: undefined
+          }
+          recordChanged = true
+          if (changed.length) log(t('log.videoApplied', { list: changed.join(', ') }))
+          if (vplan.kept.length) log(t('log.videoKept', { list: vplan.kept.map((k) => k.replace(/^\w+:/, '')).join(', ') }))
         }
       }
       if (args.javaExe && (await preferDedicatedGpu(args.javaExe, verdict)) === 'set') {
@@ -245,10 +312,10 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
   if (recordChanged) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { offeredPacks: offered, shaders: record } satisfies RecordFile)
 }
 
-function baseRecord(choice: GraphicsChoice, tier: GraphicsTier, iris: IrisState | null): GraphicsRecord {
+function baseRecord(choice: GraphicsChoice, preset: GraphicsPreset, iris: IrisState | null): GraphicsRecord {
   return {
     choice,
-    tier,
+    tier: preset,
     shaderPack: iris?.shaderPack ?? '',
     enabled: iris?.enabled ?? false,
     profile: '',
@@ -260,33 +327,54 @@ function baseRecord(choice: GraphicsChoice, tier: GraphicsTier, iris: IrisState 
   }
 }
 
-/** Botão "Restaurar recomendado": a próxima abertura aplica o perfil de novo, mesmo com ajustes do jogador. */
+/** Botão "Restaurar recomendado": a próxima abertura aplica o preset de novo, mesmo com ajustes do jogador. */
 export async function requestGraphicsRestore(instanceDir: string): Promise<void> {
   const file = await readRecordFile(instanceDir)
   if (file.shaders) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { ...file, shaders: { ...file.shaders, force: true } } satisfies RecordFile)
 }
 
-export async function graphicsStatus(choice: GraphicsChoice, instanceDir: string | null, state: PackState | null): Promise<GraphicsStatus> {
-  const hw = await detectHardware()
-  const verdict = classifyHardware(hw)
-  const graphics = state?.client?.graphics
-  const record = instanceDir && graphics ? await readGraphicsRecord(instanceDir) : null
-  const tiers: GraphicsStatus['tiers'] = {}
-  if (graphics) {
-    for (const [tier, t] of Object.entries(graphics) as Array<[GraphicsTier, NonNullable<typeof graphics>[GraphicsTier]]>) {
-      tiers[tier] = { shader: shaderDisplayName(t.shader), profile: t.profile, enabled: t.enabled !== false }
+export async function graphicsStatus(
+  choice: GraphicsChoice,
+  instanceDir: string | null,
+  state: PackState | null,
+  benchmark?: HardwareInfo['benchmark']
+): Promise<GraphicsStatus> {
+  const hw = await detectHardware(benchmark)
+  const { verdict } = choosePresets('auto', hw)
+  const hasGraphics = Boolean(state?.client?.presets || state?.client?.graphics)
+  const record = instanceDir && hasGraphics ? await readGraphicsRecord(instanceDir) : null
+  const presets: GraphicsStatus['presets'] = {}
+  if (hasGraphics) {
+    for (const p of GRAPHICS_PRESETS) {
+      const pol = policyFor(state, p)
+      if (pol) presets[p] = { shader: shaderDisplayName(pol.shader), profile: pol.profile, enabled: pol.enabled, renderDistance: pol.options.renderDistance ?? null }
     }
   }
   return {
-    hardware: { gpus: hw.gpus.map((g) => g.name), ramMb: hw.ramMb, threads: hw.threads, cpu: hw.cpu },
-    detected: { tier: verdict.tier, reasons: verdict.reasons, hybrid: verdict.hybrid },
+    hardware: {
+      gpus: hw.gpus.map((g) => g.name),
+      ramMb: hw.ramMb,
+      threads: hw.threads,
+      cpu: hw.cpu,
+      display: hw.display ?? null,
+      laptop: verdict.laptop
+    },
+    detected: {
+      preset: verdict.preset,
+      detailPreset: verdict.detailPreset,
+      reasons: verdict.reasons,
+      hybrid: verdict.hybrid,
+      scores: verdict.scores,
+      needsBenchmark: verdict.needsBenchmark,
+      gpu: verdict.gpu?.gpu.name ?? null
+    },
     choice,
-    packHasGraphics: Boolean(graphics),
-    tiers,
+    packHasGraphics: hasGraphics,
+    presets,
     applied:
-      record && record.profile
+      record && (record.profile || record.customized)
         ? {
-            tier: record.tier,
+            preset: record.tier,
             shader: shaderDisplayName(record.shaderPack),
             profile: record.profile,
             enabled: record.enabled,
@@ -294,8 +382,6 @@ export async function graphicsStatus(choice: GraphicsChoice, instanceDir: string
             pendingRestore: Boolean(record.force),
             at: record.appliedAt
           }
-        : record?.customized
-          ? { tier: record.tier, shader: shaderDisplayName(record.shaderPack), profile: '', enabled: record.enabled, customized: true, pendingRestore: Boolean(record.force), at: record.appliedAt }
-          : null
+        : null
   }
 }

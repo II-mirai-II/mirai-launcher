@@ -1,40 +1,73 @@
 /**
- * Gráficos automáticos do modpack: em que faixa o PC está e qual shader/perfil cada faixa usa.
+ * Gráficos automáticos do modpack: quanto o PC aguenta e qual preset (shader, perfil e opções de vídeo) usar.
  * Tudo aqui é puro (sem disco, sem Electron) para dar para testar; quem lê o hardware e grava os
- * arquivos é src/main/hardware.ts e src/main/graphics.ts.
+ * arquivos é src/main/hardware.ts e src/main/graphics.ts. As notas de placa e processador ficam em
+ * hardware-score.ts.
  */
 
+import { cpuScore, gpuScore, scoreFromThreads, scoreFromVram } from './hardware-score'
 import type { MessageKey, Params } from './i18n'
 
+/** Níveis de gráficos, do mais bonito ao mais leve. Cada um é um preset do pack (client.presets). */
+export type GraphicsPreset = 'ultra' | 'alto' | 'medio' | 'baixo' | 'muito-baixo' | 'minimo'
+/** O que o jogador escolheu no launcher: "auto" segue a análise do PC. */
+export type GraphicsChoice = 'auto' | GraphicsPreset
+/** Faixas do launcher até a 2.3 (e do client.graphics dos packs antigos). */
 export type GraphicsTier = 'forte' | 'medio' | 'fraco' | 'muito-fraco'
-/** O que o jogador escolheu no launcher: "auto" segue a detecção. */
-export type GraphicsChoice = 'auto' | GraphicsTier
 
+export const GRAPHICS_PRESETS: GraphicsPreset[] = ['ultra', 'alto', 'medio', 'baixo', 'muito-baixo', 'minimo']
 export const GRAPHICS_TIERS: GraphicsTier[] = ['forte', 'medio', 'fraco', 'muito-fraco']
-/** Nome de cada faixa na tela (chave de tradução). */
-export const TIER_KEY = {
-  forte: 'tier.forte',
-  medio: 'tier.medio',
-  fraco: 'tier.fraco',
-  'muito-fraco': 'tier.muitoFraco'
-} as const satisfies Record<GraphicsTier, MessageKey>
+/** Nome de cada preset na tela (chave de tradução). */
+export const PRESET_KEY = {
+  ultra: 'preset.ultra',
+  alto: 'preset.alto',
+  medio: 'preset.medio',
+  baixo: 'preset.baixo',
+  'muito-baixo': 'preset.muitoBaixo',
+  minimo: 'preset.minimo'
+} as const satisfies Record<GraphicsPreset, MessageKey>
 
-/** Frase traduzível: `tier`, quando presente, vira o nome traduzido da faixa no parâmetro {tier}. */
+/** Faixa antiga -> preset equivalente (escolha salva no config e pack sem client.presets). */
+export const LEGACY_TIER_PRESET: Record<GraphicsTier, GraphicsPreset> = { forte: 'alto', medio: 'medio', fraco: 'muito-baixo', 'muito-fraco': 'minimo' }
+/** Preset -> faixa antiga que o pack sem client.presets usa no lugar. */
+export const PRESET_LEGACY_TIER: Record<GraphicsPreset, GraphicsTier> = {
+  ultra: 'forte',
+  alto: 'forte',
+  medio: 'medio',
+  baixo: 'fraco',
+  'muito-baixo': 'fraco',
+  minimo: 'muito-fraco'
+}
+
+/** Frase traduzível: `preset`, quando presente, vira o nome traduzido do nível no parâmetro {preset}. */
 export interface Reason {
   key: MessageKey
   params?: Params
-  tier?: GraphicsTier
+  preset?: GraphicsPreset
 }
 
 export function reasonText(r: Reason, tr: (key: MessageKey, params?: Params) => string): string {
-  return tr(r.key, r.tier ? { ...r.params, tier: tr(TIER_KEY[r.tier]) } : r.params)
+  return tr(r.key, r.preset ? { ...r.params, preset: tr(PRESET_KEY[r.preset]) } : r.params)
 }
-const RANK: Record<GraphicsTier, number> = { 'muito-fraco': 0, fraco: 1, medio: 2, forte: 3 }
-const byRank = (r: number): GraphicsTier => GRAPHICS_TIERS.find((t) => RANK[t] === r) ?? 'muito-fraco'
-const minTier = (a: GraphicsTier, b: GraphicsTier): GraphicsTier => byRank(Math.min(RANK[a], RANK[b]))
+
+/** 0 = mínimo ... 5 = ultra. */
+export const PRESET_RANK: Record<GraphicsPreset, number> = { minimo: 0, 'muito-baixo': 1, baixo: 2, medio: 3, alto: 4, ultra: 5 }
+const byRank = (r: number): GraphicsPreset => GRAPHICS_PRESETS.find((p) => PRESET_RANK[p] === Math.max(0, Math.min(5, r))) ?? 'minimo'
+export const minPreset = (a: GraphicsPreset, b: GraphicsPreset): GraphicsPreset => byRank(Math.min(PRESET_RANK[a], PRESET_RANK[b]))
+
+export function isGraphicsPreset(v: unknown): v is GraphicsPreset {
+  return GRAPHICS_PRESETS.includes(v as GraphicsPreset)
+}
 
 export function isGraphicsChoice(v: unknown): v is GraphicsChoice {
-  return v === 'auto' || GRAPHICS_TIERS.includes(v as GraphicsTier)
+  return v === 'auto' || isGraphicsPreset(v)
+}
+
+/** Escolha salva por um launcher antigo ("forte", "fraco"...) -> escolha atual. Inválida -> auto. */
+export function normalizeGraphicsChoice(v: unknown): GraphicsChoice {
+  if (isGraphicsChoice(v)) return v
+  if (GRAPHICS_TIERS.includes(v as GraphicsTier)) return LEGACY_TIER_PRESET[v as GraphicsTier]
+  return 'auto'
 }
 
 // ---------------------------------------------------------------- hardware
@@ -48,28 +81,57 @@ export interface GpuInfo {
   vramMb: number | null
 }
 
+export interface DisplayInfo {
+  /** Pixels físicos do monitor principal. */
+  width: number
+  height: number
+  refreshHz: number
+}
+
 export interface HardwareInfo {
   gpus: GpuInfo[]
   ramMb: number
   /** Threads lógicas do processador. */
   threads: number
   cpu: string
+  /** Monitor principal (null = não deu para ler). */
+  display?: DisplayInfo | null
+  /** Há bateria: é notebook. */
+  battery?: boolean
+  /** Medição do launcher para uma placa fora da tabela (só vale para a placa de mesmo nome). */
+  benchmark?: { gpu: string; score: number } | null
 }
 
 export interface GpuVerdict {
   gpu: GpuInfo
-  tier: GraphicsTier
+  /** Nota na escala GTX 1060 = 100 (null = modelo fora da tabela). */
+  score: number | null
   integrated: boolean
-  /** false = modelo que a tabela não conhece (decidido pela VRAM). */
+  laptop: boolean
+  /** false = modelo que a tabela não conhece. */
   known: boolean
 }
 
 export interface HardwareVerdict {
-  tier: GraphicsTier
+  /** Preset do shader e da parte gráfica. */
+  preset: GraphicsPreset
+  /** Preset da distância de renderização e das entidades (o processador pode baixar). */
+  detailPreset: GraphicsPreset
   /** A placa usada na decisão (a melhor do PC). */
   gpu: GpuVerdict | null
   /** Há vídeo integrado e dedicado: o jogo precisa ser mandado para a dedicada. */
   hybrid: boolean
+  laptop: boolean
+  scores: {
+    /** Nota da placa; null = sem placa reconhecida nem estimativa. */
+    gpu: number | null
+    /** Nota depois de descontar resolução, Hz e bateria: é ela que escolhe o preset. */
+    budget: number
+    cpu: number
+    source: 'table' | 'benchmark' | 'vram' | 'none'
+  }
+  /** A placa não está na tabela e o PC não é híbrido: vale medir no launcher. */
+  needsBenchmark: boolean
   /** Frases curtas para mostrar ao jogador. */
   reasons: Reason[]
 }
@@ -90,145 +152,154 @@ export function vendorOf(name: string): GpuVendor {
   return 'other'
 }
 
-function nvidiaTier(n: string): GraphicsTier | null {
-  let m: RegExpMatchArray | null
-  if (/\btitan\b/.test(n)) return 'forte'
-  if ((m = n.match(/quadro\s+rtx\s*(\d{4})/))) return Number(m[1]) >= 4000 ? 'forte' : 'medio'
-  if ((m = n.match(/\brtx\s*a(\d{3,4})/))) return Number(m[1]) >= 4000 ? 'forte' : 'medio'
-  if ((m = n.match(/\brtx\s*(\d{4})/))) {
-    // RTX 2060 / 3060 / 4060 para cima: forte. 2050 e 3050 são fracas para a geração: médio.
-    const num = Number(m[1])
-    const gen = Math.floor(num / 100)
-    const model = num % 100
-    if (model >= 60) return 'forte'
-    if (model === 50) return gen >= 40 ? 'forte' : 'medio'
-    return 'medio'
-  }
-  if ((m = n.match(/\bgtx\s*(\d{3,4})/))) {
-    const num = Number(m[1])
-    if (num >= 1600) return num >= 1650 ? 'medio' : 'fraco' // 1650, 1660 (Super/Ti) | 1630
-    if (num >= 1000) {
-      const model = num % 100
-      return model >= 70 ? 'forte' : model === 60 ? 'medio' : 'fraco' // 1070/1080 | 1060 | 1050 (Ti)
-    }
-    const series = Math.floor(num / 100)
-    const model = num % 100
-    if (series === 9) return model >= 70 ? 'medio' : 'fraco' // 970/980 | 950/960
-    if (series === 7) return model >= 50 ? 'fraco' : 'muito-fraco' // 750 Ti..780 | 7xx menores
-    return 'muito-fraco'
-  }
-  if ((m = n.match(/\bmx\s*(\d{3})/))) return Number(m[1]) >= 150 ? 'fraco' : 'muito-fraco'
-  if ((m = n.match(/\bgt\s*(\d{3,4})/))) return Number(m[1]) === 1030 ? 'fraco' : 'muito-fraco'
-  if ((m = n.match(/\bt(\d{3,4})\b/))) {
-    const num = Number(m[1])
-    return num >= 1000 ? 'medio' : num >= 600 ? 'fraco' : 'muito-fraco' // T1000/T1200 | T600 | T400
-  }
-  return null
-}
-
-function amdTier(n: string): { tier: GraphicsTier; integrated: boolean } | null {
-  let m: RegExpMatchArray | null
-  const dedicated = (tier: GraphicsTier) => ({ tier, integrated: false })
-  const integrated = (tier: GraphicsTier) => ({ tier, integrated: true })
-  if (/radeon\s*vii/.test(n)) return dedicated('forte')
-  if (/\brx\s*vega\s*(56|64)\b/.test(n)) return dedicated('medio')
-  if ((m = n.match(/\brx\s*(\d)(\d)(\d{2})/))) {
-    const gen = Number(m[1])
-    const model = Number(m[2])
-    if (gen === 9) return dedicated('forte') // RX 9060 / 9070
-    if (gen >= 6) return dedicated(model >= 6 ? 'forte' : model >= 4 ? 'medio' : 'fraco') // 6600/7600+ | 6400/6500/7500 | 6300
-    if (gen === 5) return dedicated(model >= 6 ? 'forte' : model === 5 ? 'medio' : 'fraco') // 5600/5700 | 5500 | 5300
-  }
-  if ((m = n.match(/\brx\s*(\d{3})\b/))) {
-    const num = Number(m[1])
-    return dedicated(num >= 570 || (num >= 470 && num < 500) ? 'medio' : 'fraco') // 470/480/570/580/590 | 460/550/560
-  }
-  if (/\br9\b/.test(n)) return dedicated('fraco')
-  if (/\b(r7|r5)\b|\bhd\s*\d{4}/.test(n)) return dedicated('muito-fraco')
-  // Vídeo integrado dos Ryzen
-  if ((m = n.match(/\b(\d{3})m\b/))) return integrated(Number(m[1]) >= 660 ? 'fraco' : 'muito-fraco') // 680M/760M/780M/890M | 610M
-  if ((m = n.match(/vega\s*(\d+)/))) return integrated(Number(m[1]) >= 6 ? 'fraco' : 'muito-fraco')
-  if (/radeon.*graphics|radeon\(tm\)\s*graphics/.test(n)) return integrated('fraco')
-  return null
-}
-
-function intelTier(n: string): { tier: GraphicsTier; integrated: boolean } {
-  const m = n.match(/\barc\b.*\b([ab])(\d{3})/)
-  if (m) {
-    // Arc dedicada: o OpenGL dela rende bem menos que o DirectX, por isso o teto é médio.
-    const num = Number(m[2])
-    return { tier: num >= 500 ? 'medio' : 'fraco', integrated: false }
-  }
-  if (/\barc\b/.test(n)) return { tier: 'fraco', integrated: true } // Arc integrada (Core Ultra)
-  if (/iris.*xe|\bxe graphics/.test(n)) return { tier: 'fraco', integrated: true }
-  return { tier: 'muito-fraco', integrated: true } // UHD, HD, Iris Plus
-}
-
 export function classifyGpu(gpu: GpuInfo): GpuVerdict {
-  const n = gpu.name.toLowerCase()
-  let tier: GraphicsTier | null = null
-  let integrated = false
-  if (gpu.vendor === 'nvidia') tier = nvidiaTier(n)
-  else if (gpu.vendor === 'amd') {
-    const r = amdTier(n)
-    if (r) ({ tier, integrated } = r)
-  } else if (gpu.vendor === 'intel') ({ tier, integrated } = intelTier(n))
-  else if (gpu.vendor === 'apple') {
-    tier = /\bm\d/.test(n) ? 'fraco' : 'muito-fraco'
-    integrated = true
-  }
-  const known = tier !== null
-  if (!tier) {
-    // Modelo desconhecido: só a VRAM. Sem ela, o meio-termo seguro (shader leve).
-    const v = gpu.vramMb
-    tier = v === null ? 'fraco' : v >= 6000 ? 'medio' : v >= 3000 ? 'fraco' : 'muito-fraco'
-  }
-  // Placa dedicada com pouca memória não segura o perfil da tabela.
-  if (!integrated && gpu.vramMb !== null && gpu.vramMb > 0) {
-    if (gpu.vramMb < 1800) tier = minTier(tier, 'fraco')
-    else if (gpu.vramMb < 5500) tier = minTier(tier, 'medio') // forte pede 6 GB
-  }
-  return { gpu, tier, integrated, known }
+  const s = gpuScore(gpu)
+  return { gpu, score: s.score, integrated: s.integrated, laptop: s.laptop, known: s.score !== null }
 }
 
-const gb = (mb: number): string => `${Math.round(mb / 1024)} GB`
+/**
+ * Nota (GTX 1060 = 100, já descontada a resolução) -> preset do shader. As faixas têm folga entre si:
+ * ultra = RTX 4070 / RX 7800 XT para cima; alto = RTX 3060 / 4060 / RX 7600; médio = GTX 1660 / RTX 2060 /
+ * RX 6600; baixo = GTX 1650 / 1060 / RX 580; muito baixo = GTX 1050 Ti / Radeon 780M; mínimo = vídeo integrado comum.
+ */
+export const BUDGET_STEPS: Array<[number, GraphicsPreset]> = [
+  [320, 'ultra'],
+  [175, 'alto'],
+  [105, 'medio'],
+  [70, 'baixo'],
+  [45, 'muito-baixo']
+]
 
-export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
-  const verdicts = hw.gpus.filter((g) => !isVirtualAdapter(g.name)).map(classifyGpu)
-  const best = verdicts.reduce<GpuVerdict | null>((a, b) => (!a || RANK[b.tier] > RANK[a.tier] || (RANK[b.tier] === RANK[a.tier] && a.integrated && !b.integrated) ? b : a), null)
-  const hybrid = verdicts.some((v) => v.integrated) && verdicts.some((v) => !v.integrated)
-  const reasons: Reason[] = []
+export function presetForBudget(budget: number): GraphicsPreset {
+  return BUDGET_STEPS.find(([min]) => budget >= min)?.[1] ?? 'minimo'
+}
 
-  if (!best) {
-    reasons.push({ key: 'hw.noGpu' })
-    return { tier: minTier('fraco', ramCap(hw.ramMb, false) ?? 'forte'), gpu: null, hybrid: false, reasons }
-  }
+/** Processador (i5-8400 = 100) -> o preset de distância e entidades que ele segura. */
+export function presetForCpu(score: number, threads: number): GraphicsPreset {
+  let p: GraphicsPreset = score >= 115 && threads >= 8 ? 'ultra' : score >= 90 ? 'alto' : score >= 75 ? 'medio' : score >= 60 ? 'baixo' : score >= 45 ? 'muito-baixo' : 'minimo'
+  if (threads <= 2) p = 'minimo'
+  else if (threads <= 4) p = minPreset(p, 'baixo')
+  return p
+}
 
-  let tier = best.tier
-  const gpuParams = { name: best.gpu.name, vram: best.gpu.vramMb ? gb(best.gpu.vramMb) : '' }
-  reasons.push({ key: best.integrated ? 'hw.gpuIntegrated' : best.gpu.vramMb ? 'hw.gpuDedicatedVram' : 'hw.gpuDedicated', params: gpuParams })
-
-  const cap = ramCap(hw.ramMb, best.integrated)
-  if (cap && RANK[cap] < RANK[tier]) {
-    tier = cap
-    reasons.push({ key: best.integrated ? 'hw.ramSharedCap' : 'hw.ramCap', params: { ram: gb(hw.ramMb) }, tier: cap })
-  }
-  const cpuCap: GraphicsTier | null = hw.threads <= 2 ? 'muito-fraco' : hw.threads <= 4 ? 'medio' : null
-  if (cpuCap && RANK[cpuCap] < RANK[tier]) {
-    tier = cpuCap
-    reasons.push({ key: 'hw.cpuCap', params: { threads: hw.threads }, tier: cpuCap })
-  }
-  if (!best.known) reasons.push({ key: 'hw.unknownModel' })
-  return { tier, gpu: best, hybrid, reasons }
+/** Placa dedicada com pouca memória não segura o perfil: o shader com sombras e o pack de texturas ocupam VRAM. */
+function vramCap(vramMb: number | null, integrated: boolean): GraphicsPreset | null {
+  if (integrated || vramMb === null || vramMb <= 0) return null
+  const gib = vramMb / 1024
+  return gib < 1.8 ? 'muito-baixo' : gib < 3.5 ? 'baixo' : gib < 5.5 ? 'medio' : gib < 7.5 ? 'alto' : null
 }
 
 /** Teto pela RAM total. Com vídeo integrado, a RAM também é a memória de vídeo. */
-function ramCap(ramMb: number, integrated: boolean): GraphicsTier | null {
+function ramCap(ramMb: number, integrated: boolean): GraphicsPreset | null {
   const gib = ramMb / 1024
-  if (gib < 5) return 'muito-fraco'
-  if (gib < 7) return 'fraco'
-  if (gib < 11) return integrated ? 'muito-fraco' : 'medio'
+  if (gib < 5) return 'minimo'
+  if (gib < 7) return 'muito-baixo'
+  if (gib < 11) return integrated ? 'muito-baixo' : 'medio'
   return null
+}
+
+const FULL_HD = 1920 * 1080
+const gb = (mb: number): string => `${Math.round(mb / 1024)} GB`
+const round = (n: number): number => Math.round(n)
+
+/** Quanto o shader custa a mais no monitor (1080p = 1). O custo cresce um pouco menos que os pixels. */
+export function displayFactor(display: DisplayInfo | null | undefined): number {
+  if (!display || display.width <= 0 || display.height <= 0) return 1
+  const ratio = Math.min(4.5, Math.max(0.6, (display.width * display.height) / FULL_HD))
+  return ratio ** 0.75
+}
+
+export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
+  const verdicts = hw.gpus.filter((g) => !isVirtualAdapter(g.name)).map(classifyGpu)
+  const effective = (v: GpuVerdict): number => v.score ?? scoreFromVram(v.gpu.vramMb) ?? 0
+  const best = verdicts.reduce<GpuVerdict | null>(
+    (a, b) => (!a || effective(b) > effective(a) || (effective(b) === effective(a) && a.integrated && !b.integrated) ? b : a),
+    null
+  )
+  const hybrid = verdicts.some((v) => v.integrated) && verdicts.some((v) => !v.integrated)
+  const reasons: Reason[] = []
+
+  // ---- placa de vídeo
+  let gpuNote: number | null = null
+  let source: HardwareVerdict['scores']['source'] = 'none'
+  let needsBenchmark = false
+  if (!best) {
+    reasons.push({ key: 'hw.noGpu' })
+  } else {
+    const params = { name: best.gpu.name, vram: best.gpu.vramMb ? gb(best.gpu.vramMb) : '' }
+    reasons.push({ key: best.integrated ? 'hw.gpuIntegrated' : best.gpu.vramMb ? 'hw.gpuDedicatedVram' : 'hw.gpuDedicated', params })
+    if (best.score !== null) {
+      gpuNote = best.score
+      source = 'table'
+    } else if (hw.benchmark && hw.benchmark.gpu === best.gpu.name) {
+      gpuNote = hw.benchmark.score
+      source = 'benchmark'
+      reasons.push({ key: 'hw.benchmarked', params: { score: round(gpuNote) } })
+    } else {
+      gpuNote = scoreFromVram(best.gpu.vramMb)
+      source = gpuNote === null ? 'none' : 'vram'
+      needsBenchmark = !hybrid
+      reasons.push({ key: gpuNote === null ? 'hw.unknownNoVram' : 'hw.unknownModel' })
+    }
+  }
+  // Sem nota nenhuma: o meio-termo seguro (shader no mínimo da escala, ligado).
+  let budget = gpuNote ?? 60
+  if (gpuNote !== null && source !== 'benchmark') reasons.push({ key: 'hw.gpuScore', params: { score: round(gpuNote) } })
+
+  // ---- monitor
+  const factor = displayFactor(hw.display)
+  if (hw.display && Math.abs(factor - 1) > 0.05) {
+    budget /= factor
+    reasons.push({ key: factor > 1 ? 'hw.displayHeavy' : 'hw.displayLight', params: { res: `${hw.display.width}×${hw.display.height}` } })
+  }
+  if (hw.display && hw.display.refreshHz >= 120) {
+    // Quem tem monitor rápido quer FPS alto: um degrau de folga a mais.
+    budget *= 0.9
+    reasons.push({ key: 'hw.highRefresh', params: { hz: round(hw.display.refreshHz) } })
+  }
+  const laptop = Boolean(hw.battery) || Boolean(best?.laptop)
+  if (hw.battery) {
+    // Notebook esquenta e baixa o clock em sessões longas; na bateria cai mais ainda.
+    budget *= 0.9
+    reasons.push({ key: 'hw.battery' })
+  }
+
+  let preset = presetForBudget(budget)
+
+  // ---- tetos: VRAM e RAM
+  const vcap = best ? vramCap(best.gpu.vramMb, best.integrated) : null
+  if (vcap && PRESET_RANK[vcap] < PRESET_RANK[preset]) {
+    preset = vcap
+    reasons.push({ key: 'hw.vramCap', params: { vram: gb(best!.gpu.vramMb!) }, preset: vcap })
+  }
+  const rcap = ramCap(hw.ramMb, best?.integrated ?? false)
+  if (rcap && PRESET_RANK[rcap] < PRESET_RANK[preset]) {
+    preset = rcap
+    reasons.push({ key: best?.integrated ? 'hw.ramSharedCap' : 'hw.ramCap', params: { ram: gb(hw.ramMb) }, preset: rcap })
+  }
+
+  // ---- processador: limita distância e entidades; o shader (que desenha o terreno de novo para as sombras)
+  // fica no máximo um degrau acima do que o processador segura.
+  const cpu = cpuScore(hw.cpu).score ?? scoreFromThreads(hw.threads)
+  const cpuPreset = presetForCpu(cpu, hw.threads)
+  const shaderCap = byRank(PRESET_RANK[cpuPreset] + 1)
+  if (PRESET_RANK[shaderCap] < PRESET_RANK[preset]) {
+    preset = shaderCap
+    reasons.push({ key: 'hw.cpuShaderCap', params: { threads: hw.threads }, preset: shaderCap })
+  }
+  const detailPreset = minPreset(preset, cpuPreset)
+  if (detailPreset !== preset) reasons.push({ key: 'hw.cpuDetailCap', params: { threads: hw.threads }, preset: detailPreset })
+
+  return {
+    preset,
+    detailPreset,
+    gpu: best,
+    hybrid,
+    laptop,
+    scores: { gpu: gpuNote, budget: round(budget), cpu: round(cpu), source },
+    needsBenchmark,
+    reasons
+  }
 }
 
 // ---------------------------------------------------------------- arquivos .properties (Iris)
@@ -327,31 +398,43 @@ export function shaderProfileOptions(propertiesText: string, profile: string): R
 
 // ---------------------------------------------------------------- decisão
 
-export interface TierPolicy {
+/** O que um preset aplica, já com o nome do arquivo do shader (o launcher monta a partir do manifesto). */
+export interface PresetPolicy {
   /** Nome do arquivo do shader dentro de shaderpacks/. */
   shader: string
   profile: string
   /** false = deixa o shader escolhido, mas desligado (o jogador liga no jogo se quiser). */
   enabled: boolean
-  renderDistance?: number
+  /** Opções do shader por cima do perfil. */
+  shaderOptions: Record<string, string>
+  /** Linhas do options.txt (valor como fica no arquivo). */
+  options: Record<string, string>
+  /** Opções do config/sodium-options.json, por caminho ("quality.leaves_quality"). */
+  sodium: Record<string, string>
 }
 
 /** O que o launcher gravou da última vez (instância/.mirai-graphics.json). */
 export interface GraphicsRecord {
   choice: GraphicsChoice
-  tier: GraphicsTier
+  /** Preset aplicado (ou, num registro de launcher antigo, a faixa: forte/medio/fraco/muito-fraco). */
+  tier: GraphicsPreset | GraphicsTier
   shaderPack: string
+  /** O que o preset pediu (ligado ou não); se o iris.properties diferir, foi o jogador. */
   enabled: boolean
   profile: string
-  /** Opções gravadas no <shader>.txt. */
+  /** Opções do shader que o preset pediu (perfil + opções extras), sem as do jogador. */
   options: Record<string, string>
   policyKey: string
-  /** O jogador mexeu nos shaders dentro do jogo: o launcher não sobrescreve mais (só se ele pedir). */
+  /** O jogador mexeu nos shaders dentro do jogo (só para mostrar na tela). */
   customized: boolean
   /** Botão "Restaurar recomendado": aplica de novo na próxima abertura, mesmo com ajustes do jogador. */
   force?: boolean
   renderDistanceDone?: boolean
   appliedAt: number
+  /** Opções de vídeo que o preset pediu na última aplicação ("options:renderDistance", "sodium:quality.leaves_quality"). */
+  video?: Record<string, string>
+  /** Preset e versão das opções de vídeo aplicadas. */
+  videoKey?: string
 }
 
 export interface IrisState {
@@ -359,7 +442,13 @@ export interface IrisState {
   enabled: boolean
 }
 
-export const policyKey = (p: TierPolicy): string => `${p.shader}|${p.profile}|${p.enabled}`
+export const policyKey = (p: PresetPolicy): string => `${p.shader}|${p.profile}|${p.enabled}|${JSON.stringify(sortObject(p.shaderOptions))}`
+export const videoKey = (preset: GraphicsPreset, detail: GraphicsPreset, p: PresetPolicy, values: Record<string, string>): string =>
+  `${preset}/${detail}|${JSON.stringify(sortObject(values))}|${p.shader}`
+
+function sortObject(o: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
+}
 
 /** Nome do arquivo sem extensão e sem versão: "ComplementaryReimagined_r5.10.1.zip" -> "complementaryreimagined". */
 export function packBaseName(file: string): string {
@@ -373,27 +462,37 @@ export function packBaseName(file: string): string {
 }
 
 /**
- * O jogador mudou algo depois da última aplicação? O Iris regrava o .txt a cada carregamento só com o
- * que difere do padrão do shader, então opção gravada que sumiu não conta; opção nova ou valor
- * diferente conta, e o .txt vazio (botão "Redefinir" do Iris) também.
+ * Opções do shader que o jogador mudou depois da última aplicação. O Iris regrava o .txt a cada carregamento
+ * só com o que difere do padrão do shader: opção gravada que sumiu não conta; opção nova ou valor diferente conta.
  */
+export function playerShaderOptions(applied: Record<string, string>, txt: Record<string, string> | null): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(txt ?? {})) if (applied[k] !== v) out[k] = v
+  return out
+}
+
+/** O jogador mudou algo nos shaders depois da última aplicação? */
 export function userChangedShaders(record: GraphicsRecord, iris: IrisState, txt: Record<string, string> | null): boolean {
   if (iris.shaderPack !== record.shaderPack || iris.enabled !== record.enabled) return true
-  if (!txt) return Object.keys(record.options).length > 0
-  const keys = Object.keys(txt)
-  if (keys.length === 0 && Object.keys(record.options).length > 0) return true
-  return keys.some((k) => record.options[k] !== txt[k])
+  return Object.keys(playerShaderOptions(record.options, txt)).length > 0
 }
 
 export type ShaderPlan =
-  | { action: 'apply'; reason: Reason }
+  | {
+      action: 'apply'
+      reason: Reason
+      /** Opções do jogador que continuam por cima do preset. */
+      keep: Record<string, string>
+      /** O jogador ligou ou desligou os shaders: fica como ele deixou (null = segue o preset). */
+      keepEnabled: boolean | null
+    }
   | { action: 'keep'; reason: Reason; customized: boolean }
   | { action: 'migrate'; from: string; to: string }
 
 export interface ShaderPlanInput {
   choice: GraphicsChoice
-  tier: GraphicsTier
-  policy: TierPolicy
+  preset: GraphicsPreset
+  policy: PresetPolicy
   record: GraphicsRecord | null
   /** null = não há iris.properties. */
   iris: IrisState | null
@@ -403,32 +502,142 @@ export interface ShaderPlanInput {
   available: string[]
 }
 
+/**
+ * Decide o que fazer com o shader. O preset novo vale quando o nível ou o pack mudam, mas cada opção que o
+ * jogador mudou no jogo continua como ele deixou. Escolher outro nível no launcher ou "Restaurar recomendado"
+ * aplicam o preset inteiro.
+ */
 export function planShaders(input: ShaderPlanInput): ShaderPlan {
-  const { choice, tier, policy, record, iris, txt, available } = input
+  const { choice, preset, policy, record, iris, txt, available } = input
+  const full = (key: MessageKey, extra?: Partial<Reason>): ShaderPlan => ({ action: 'apply', reason: { key, ...extra }, keep: {}, keepEnabled: null })
+  const gone = Boolean(iris?.shaderPack) && !available.includes(iris!.shaderPack)
   // O shader escolhido sumiu porque o pack atualizou a versão: segue para a versão nova do mesmo shader.
   const migration = (): ShaderPlan | null => {
-    if (!iris?.shaderPack || available.includes(iris.shaderPack)) return null
-    const base = packBaseName(iris.shaderPack)
+    if (!gone) return null
+    const base = packBaseName(iris!.shaderPack)
     const to = available.find((f) => packBaseName(f) === base)
-    return to ? { action: 'migrate', from: iris.shaderPack, to } : null
+    return to ? { action: 'migrate', from: iris!.shaderPack, to } : null
   }
 
   if (!record) {
-    if (!iris) return { action: 'apply', reason: { key: 'shaderWhy.first' } }
+    if (!iris) return full('shaderWhy.first')
     if (choice === 'auto' && iris.shaderPack !== '') {
-      return migration() ?? { action: 'keep', reason: { key: 'shaderWhy.playerHad' }, customized: true }
+      // Shader que o pack tirou (o MakeUp, por exemplo) e sem versão nova: aplica o do preset.
+      if (gone) return migration() ?? full('shaderWhy.shaderGone')
+      return { action: 'keep', reason: { key: 'shaderWhy.playerHad' }, customized: true }
     }
-    return { action: 'apply', reason: { key: 'shaderWhy.first' } }
+    return full('shaderWhy.first')
   }
-  if (record.force) return { action: 'apply', reason: { key: 'shaderWhy.restore' } }
-  if (record.choice !== choice) return { action: 'apply', reason: { key: 'shaderWhy.choiceChanged' } }
-  if (!iris) return { action: 'apply', reason: { key: 'shaderWhy.irisMissing' } }
+  if (record.force) return full('shaderWhy.restore')
+  if (record.choice !== choice) return full('shaderWhy.choiceChanged')
+  if (!iris) return full('shaderWhy.irisMissing')
+  const ours = iris.shaderPack === record.shaderPack
+  // Shader que o jogador escolheu no jogo e o pack atualizou ou tirou.
+  if (gone && !ours) return migration() ?? full('shaderWhy.shaderGone')
+  // Shader do launcher que saiu do pack sem versão nova (o MakeUp, por exemplo): aplica o preset inteiro.
+  if (gone && packBaseName(record.shaderPack) !== packBaseName(policy.shader)) return full('shaderWhy.shaderGone')
+  // O jogador escolheu outro shader no jogo: é dele.
+  if (!ours) return { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true }
 
-  const customized = record.customized || userChangedShaders(record, iris, txt)
-  if (customized) return migration() ?? { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true }
-  if (record.tier !== tier) return { action: 'apply', reason: { key: 'shaderWhy.tierChanged', tier } }
-  if (record.policyKey !== policyKey(policy)) return { action: 'apply', reason: { key: 'shaderWhy.packChanged' } }
-  return { action: 'keep', reason: { key: 'shaderWhy.applied' }, customized: false }
+  const keep = playerShaderOptions(record.options, txt)
+  const keepEnabled = iris.enabled !== record.enabled ? iris.enabled : null
+  const customized = Object.keys(keep).length > 0 || keepEnabled !== null
+  // O pack trocou a versão do shader do launcher: o preset vai para a versão nova com os ajustes do jogador.
+  if (gone) return { action: 'apply', reason: { key: 'shaderWhy.packChanged' }, keep, keepEnabled }
+  if (record.tier !== preset) return { action: 'apply', reason: { key: 'shaderWhy.tierChanged', preset }, keep, keepEnabled }
+  if (record.policyKey !== policyKey(policy)) return { action: 'apply', reason: { key: 'shaderWhy.packChanged' }, keep, keepEnabled }
+  return { action: 'keep', reason: { key: customized ? 'shaderWhy.customized' : 'shaderWhy.applied' }, customized }
+}
+
+// ---------------------------------------------------------------- opções de vídeo (options.txt e Sodium)
+
+/** Opções que dependem do processador: vêm do preset de detalhe (o CPU pode baixar). */
+export const CPU_OPTIONS = new Set(['options:renderDistance', 'options:simulationDistance', 'options:entityDistanceScaling', 'options:particles'])
+
+/** Junta options e sodium de um preset numa lista só ("options:renderDistance" -> "12"). */
+export function presetVideo(p: PresetPolicy): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(p.options)) out[`options:${k}`] = v
+  for (const [k, v] of Object.entries(p.sodium)) out[`sodium:${k}`] = v
+  return out
+}
+
+/** Opções de vídeo de destino: gráficos do preset; distância, entidades e partículas do preset de detalhe. */
+export function targetVideo(main: PresetPolicy, detail: PresetPolicy): Record<string, string> {
+  const out = presetVideo(main)
+  const fromDetail = presetVideo(detail)
+  for (const k of CPU_OPTIONS) {
+    if (k in fromDetail) out[k] = fromDetail[k]
+  }
+  return out
+}
+
+export interface VideoPlan {
+  /** O que gravar. */
+  set: Record<string, string>
+  /** Opções que o jogador mudou e continuam dele. */
+  kept: string[]
+}
+
+/**
+ * Opções de vídeo: aplica o destino sem desfazer o que o jogador mudou. "Mudou" = o valor atual difere do que
+ * o launcher gravou da última vez (ou, na primeira vez, do padrão do pack em `baseline`). Opção sem valor atual
+ * (arquivo ainda não criado pelo jogo) recebe o destino. `force` (outro nível escolhido no launcher, Restaurar)
+ * aplica tudo.
+ */
+export function planVideo(
+  current: Record<string, string | null>,
+  target: Record<string, string>,
+  applied: Record<string, string> | null,
+  baseline: Record<string, string>,
+  force: boolean
+): VideoPlan {
+  const set: Record<string, string> = {}
+  const kept: string[] = []
+  for (const [k, v] of Object.entries(target)) {
+    const cur = current[k] ?? null
+    const ref = applied?.[k] ?? baseline[k]
+    const playerChanged = cur !== null && ref !== undefined && !sameValue(cur, ref)
+    if (!force && playerChanged) {
+      if (!sameValue(cur!, v)) kept.push(k)
+      continue
+    }
+    if (cur === null || !sameValue(cur, v)) set[k] = v
+  }
+  return { set, kept }
+}
+
+/** "1.0" e "1", "\"true\"" e "true" são o mesmo valor. */
+function sameValue(a: string, b: string): boolean {
+  const norm = (s: string): string => {
+    const t = s.trim().replace(/^"(.*)"$/, '$1').toLowerCase()
+    const n = Number(t)
+    return t !== '' && Number.isFinite(n) ? String(n) : t
+  }
+  return norm(a) === norm(b)
+}
+
+/** Lê um valor por caminho num JSON ("quality.leaves_quality"). */
+export function readJsonPath(data: unknown, path: string): string | null {
+  let cur: unknown = data
+  for (const part of path.split('.')) {
+    if (cur === null || typeof cur !== 'object' || !(part in (cur as Record<string, unknown>))) return null
+    cur = (cur as Record<string, unknown>)[part]
+  }
+  return cur === null || typeof cur === 'object' ? null : String(cur)
+}
+
+/** Grava um valor por caminho num JSON, convertendo para o tipo que já estava lá (número, booleano). */
+export function writeJsonPath(data: Record<string, unknown>, path: string, value: string): void {
+  const parts = path.split('.')
+  let cur: Record<string, unknown> = data
+  for (const part of parts.slice(0, -1)) {
+    if (cur[part] === null || typeof cur[part] !== 'object') cur[part] = {}
+    cur = cur[part] as Record<string, unknown>
+  }
+  const last = parts[parts.length - 1]
+  const old = cur[last]
+  cur[last] = typeof old === 'number' ? Number(value) : typeof old === 'boolean' ? value === 'true' : value
 }
 
 // ---------------------------------------------------------------- options.txt do Minecraft

@@ -35,7 +35,7 @@ Elas aparecem para todos na próxima vez que você abrir o jogo.
 
 ## Atalhos principais
 
-Dá para mudar qualquer atalho em **Opções → Controles**.
+Dá para mudar qualquer atalho em **Opções → Controles**. Quando o pack reorganiza as teclas, o launcher mantém as que você mudou (a não ser que batam com outra ação) e conta no log o que trocou.
 
 | Tecla | O que faz |
 |---|---|
@@ -51,8 +51,9 @@ Dá para mudar qualquer atalho em **Opções → Controles**.
 | **P** | Portais: o que falta para liberar o Nether e o End |
 | **Shift** no ar, encostado numa parede | Agarra a parede; pule de novo para subir (dá para escalar paredes e cercas) |
 | **V** | Habilidade especial da arma na mão |
+| **O** | Menu do voice (Simple Voice Chat). Na primeira vez ele pergunta se você quer apertar uma tecla para falar ou falar direto (ativação por voz), e qual tecla |
 | **Y** | Terminal sem fio do armazenamento |
-| **K** / **O** | Liga os shaders / escolhe o shader |
+| **K** | Liga e desliga os shaders (o jogo fica mais leve) |
 | Botão lateral do mouse | Marca um lugar para o grupo (ping) |
 | Clique do meio no inventário | Organiza o inventário |
 | **W** (segurando, sobre um item do Create) | Tutorial animado do item |
@@ -69,9 +70,10 @@ Conecte o controle (Xbox, PlayStation, Switch ou genérico, com fio ou Bluetooth
 | **X** / **Y** | Troca o item de mão / inventário |
 | **RT** / **LT** | Ataca e quebra / usa e coloca |
 | **LB** / **RB** | Item anterior / próximo da barra |
-| D-pad ↑ / ↓ / ← | Chat / solta o item / põe na mão o bloco que você está olhando |
-| **D-pad →** | Menu radial: mapa, portais, marcar local, novo waypoint, construção, sair da aeronave, jogadores e screenshot |
-| **View** / **Menu** | Muda a câmera / pausa |
+| D-pad ↑ / ↓ | Chat / solta o item |
+| D-pad ← (segurando) | Fala no voice |
+| **D-pad →** | Menu radial: mapa, portais, marcar local, novo waypoint, construção, habilidade da arma, sair da aeronave e câmera |
+| **View** (segurando) / **Menu** | Minera o veio inteiro / pausa |
 
 Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando precisa digitar, aparece um teclado na tela. Para mudar qualquer botão: *Opções → Controlify*.
 
@@ -89,6 +91,7 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 - **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar os chefes do mundo normal (Wroughtnaut, Frostmaw, os golens dos templos...). Para o End, os do Nether e os chefes mais difíceis. Aperte **P** para ver a lista e o seu progresso.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
 - O launcher se atualiza sozinho: quando sai versão nova, ele mostra **Atualizando o launcher** ao abrir e reabre já atualizado (se o Windows pedir permissão de administrador, clique em **Sim**). Quando o modpack tem novidade, o launcher também atualiza sozinho ao abrir, antes de mostrar o menu. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
+- **Gráficos:** o launcher olha a placa de vídeo, o processador, a RAM e o monitor e escolhe sozinho um de seis níveis (do Ultra ao Mínimo) para o shader e o vídeo. Está travando? Em **Configurações → Gráficos e shaders**, escolha um nível abaixo; vale na próxima vez que o jogo abrir. O que você mudar dentro do jogo continua do seu jeito.
 - Com o jogo aberto, o launcher some da barra de tarefas e fica no ícone ao lado do relógio do Windows. Ele volta sozinho quando o jogo fecha. Dá para desligar isso em **Configurações**.
 - **Desinstalar apaga tudo** que o launcher baixou e guardou: modpack, Java, skins, configurações e mundos de um jogador só. O mundo do servidor não é afetado.
 

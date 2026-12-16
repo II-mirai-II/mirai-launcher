@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
-import { GRAPHICS_TIERS, type GraphicsTier } from '@shared/graphics'
-import type { PackClientDefaults, PackFile, PackGraphicsTier, PackManifest, PackState } from '@shared/types'
+import { GRAPHICS_PRESETS, GRAPHICS_TIERS, type GraphicsPreset, type GraphicsTier } from '@shared/graphics'
+import type { PackClientDefaults, PackFile, PackGraphicsTier, PackKeybinds, PackManifest, PackPreset, PackState } from '@shared/types'
 import { t } from './i18n'
 
 /** Funções puras do modpack: validação do manifesto, segurança de caminhos e plano de sincronização. */
@@ -109,8 +109,95 @@ function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | unde
     // Faixa faltando deixaria um PC sem decisão: só vale com as quatro.
     if (GRAPHICS_TIERS.every((t) => out[t])) graphics = out as Record<GraphicsTier, PackGraphicsTier>
   }
-  if (!resourcePacks.length && !graphics) return undefined
-  return { resourcePacks, ...(graphics ? { graphics } : {}) }
+  let presets: Record<GraphicsPreset, PackPreset> | undefined
+  if (typeof c.presets === 'object' && c.presets !== null) {
+    const g = c.presets as Record<string, unknown>
+    const out: Partial<Record<GraphicsPreset, PackPreset>> = {}
+    for (const preset of GRAPHICS_PRESETS) {
+      const t = g[preset] as Record<string, unknown> | undefined
+      const shader = fileIn(t?.shader, 'shaderpacks')
+      if (!t || !shader || typeof t.profile !== 'string' || !PROFILE_REGEX.test(t.profile)) continue
+      const shaderOptions = stringMap(t.shaderOptions, SHADER_OPTION_REGEX)
+      const options = stringMap(t.options, OPTION_REGEX)
+      const sodium = stringMap(t.sodium, JSON_PATH_REGEX)
+      out[preset] = {
+        shader,
+        profile: t.profile,
+        ...(t.enabled === false ? { enabled: false } : {}),
+        ...(shaderOptions ? { shaderOptions } : {}),
+        ...(options ? { options } : {}),
+        ...(sodium ? { sodium } : {})
+      }
+    }
+    // Nível faltando deixaria um PC sem decisão: só vale com os seis.
+    if (GRAPHICS_PRESETS.every((p) => out[p])) presets = out as Record<GraphicsPreset, PackPreset>
+  }
+  const videoBaseline = stringMap(c.videoBaseline, /^(options:[A-Za-z][\w.]*|sodium:[a-z_]+(\.[a-z_]+)*)$/)
+  const keybinds = parseKeybinds(c.keybinds)
+  if (!resourcePacks.length && !graphics && !presets && !keybinds) return undefined
+  return {
+    resourcePacks,
+    ...(graphics ? { graphics } : {}),
+    ...(presets ? { presets } : {}),
+    ...(videoBaseline ? { videoBaseline } : {}),
+    ...(keybinds ? { keybinds } : {})
+  }
+}
+
+const SHADER_OPTION_REGEX = /^[A-Za-z0-9_]+$/
+/** Linha do options.txt (sem as teclas, que têm bloco próprio). */
+const OPTION_REGEX = /^(?!key_)[A-Za-z][\w.]*$/
+const JSON_PATH_REGEX = /^[a-z_]+(\.[a-z_]+)*$/
+/** Valor sem quebra de linha (vai para uma linha de arquivo). */
+const SAFE_VALUE = /^[^\r\n]{0,200}$/
+
+/** Objeto chave -> texto: só as entradas válidas; nenhuma = undefined. Números e booleanos viram texto. */
+function stringMap(raw: unknown, keyRegex: RegExp): Record<string, string> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!keyRegex.test(k)) continue
+    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') continue
+    const text = String(v)
+    if (SAFE_VALUE.test(text)) out[k] = text
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+/** Tecla do options.txt: "key.keyboard.b", "key.mouse.left", "key.keyboard.b:SHIFT". */
+const KEY_VALUE_REGEX = /^key\.(keyboard|mouse)\.[a-z0-9._]+(:(SHIFT|CONTROL|ALT|NONE))?$/
+/** Nome da ação (o que vem depois de "key_"): ids de mod podem ter espaço ("Toggle Suit Flight"). */
+const KEY_NAME_REGEX = /^[^\r\n:]{1,120}$/
+
+function parseKeybinds(raw: unknown): PackKeybinds | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const k = raw as Record<string, unknown>
+  if (typeof k.revision !== 'number' || !Number.isInteger(k.revision) || k.revision < 1) return undefined
+  const keys = stringMap(k.keys, KEY_NAME_REGEX)
+  if (!keys) return undefined
+  const valid = (m: Record<string, string> | undefined): Record<string, string> | undefined => {
+    if (!m) return undefined
+    const out = Object.fromEntries(Object.entries(m).filter(([, v]) => KEY_VALUE_REGEX.test(v)))
+    return Object.keys(out).length ? out : undefined
+  }
+  const prefixes = (v: unknown): string[] | undefined => {
+    const list = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && KEY_NAME_REGEX.test(x)) : []
+    return list.length ? list : undefined
+  }
+  const validKeys = valid(keys)
+  if (!validKeys) return undefined
+  const baseline = valid(stringMap(k.baseline, KEY_NAME_REGEX))
+  const guiOnly = prefixes(k.guiOnly)
+  const vehicleOnly = prefixes(k.vehicleOnly)
+  const shared = prefixes(k.shared)
+  return {
+    revision: k.revision,
+    keys: validKeys,
+    ...(baseline ? { baseline } : {}),
+    ...(guiOnly ? { guiOnly } : {}),
+    ...(vehicleOnly ? { vehicleOnly } : {}),
+    ...(shared ? { shared } : {})
+  }
 }
 
 const COMMIT_SHA_REGEX = /^[0-9a-f]{40}$/i

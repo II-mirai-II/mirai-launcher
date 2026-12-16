@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { isGraphicsChoice } from '@shared/graphics'
+import { isGraphicsChoice, normalizeGraphicsChoice } from '@shared/graphics'
 import { DEFAULT_LANGUAGE, isLanguage, setActiveLanguage, type Language } from '@shared/i18n'
 import { isValidNickname } from '@shared/nickname'
 import { applyPreset, PRESET } from '@shared/preset'
@@ -99,6 +99,8 @@ export async function loadConfig(): Promise<AppConfig> {
     !stored
   )
   if (!isLanguage(cached.language)) cached.language = DEFAULT_LANGUAGE
+  // Launchers até a 2.3 gravavam a faixa (forte, fraco...): vira o nível equivalente.
+  cached.graphicsTier = normalizeGraphicsChoice(cached.graphicsTier)
   setActiveLanguage(cached.language)
   if (!stored) await writeJsonAtomic(paths.config(), cached)
   return cached
@@ -142,6 +144,16 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
   if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
   if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
+  if (patch.gpuBenchmark === null) next.gpuBenchmark = null
+  else if (
+    patch.gpuBenchmark &&
+    typeof patch.gpuBenchmark.gpu === 'string' &&
+    patch.gpuBenchmark.gpu.length <= 200 &&
+    typeof patch.gpuBenchmark.score === 'number' &&
+    Number.isFinite(patch.gpuBenchmark.score)
+  ) {
+    next.gpuBenchmark = { gpu: patch.gpuBenchmark.gpu, score: Math.min(2000, Math.max(1, Math.round(patch.gpuBenchmark.score))), at: Date.now() }
+  }
   if (isLanguage(patch.language)) next.language = patch.language
   if (typeof patch.uiVolume === 'number' && Number.isFinite(patch.uiVolume)) next.uiVolume = Math.min(1, Math.max(0, patch.uiVolume))
 

@@ -59,6 +59,51 @@ describe('validatePackManifest', () => {
   })
 })
 
+describe('validatePackManifest: bloco client', () => {
+  const shader = 'shaderpacks/C.zip'
+  const files = [file(shader, 'S')]
+  const preset = (profile: string, extra: Record<string, unknown> = {}) => ({ shader, profile, ...extra })
+  const presets = {
+    ultra: preset('HIGH', { options: { renderDistance: 12 } }),
+    alto: preset('MEDIUM'),
+    medio: preset('LOW', { shaderOptions: { WAVING_LEAVES: false, 'X=Y': '1' }, sodium: { 'quality.leaves_quality': 'FAST', '../x': 'a' } }),
+    baixo: preset('VERYLOW'),
+    'muito-baixo': preset('POTATO', { options: { key_key_jump: 'x', 'renderClouds': '"fast"', 'bad\nkey': '1' } }),
+    minimo: preset('POTATO', { enabled: false })
+  }
+  const client = (c: unknown) => validatePackManifest({ ...manifestOf(files), client: c }).client
+
+  it('presets: só valem os seis, com opções filtradas', () => {
+    const c = client({ presets, videoBaseline: { 'options:renderDistance': 12, 'sodium:quality.leaves_quality': 'DEFAULT', 'outro:x': '1' } })!
+    expect(c.presets!.ultra).toEqual({ shader, profile: 'HIGH', options: { renderDistance: '12' } })
+    expect(c.presets!.medio).toEqual({ shader, profile: 'LOW', shaderOptions: { WAVING_LEAVES: 'false' }, sodium: { 'quality.leaves_quality': 'FAST' } })
+    expect(c.presets!['muito-baixo'].options).toEqual({ renderClouds: '"fast"' })
+    expect(c.presets!.minimo.enabled).toBe(false)
+    expect(c.videoBaseline).toEqual({ 'options:renderDistance': '12', 'sodium:quality.leaves_quality': 'DEFAULT' })
+    const { baixo: _, ...five } = presets
+    expect(client({ presets: five })).toBeUndefined()
+    expect(client({ presets: { ...presets, alto: { shader: 'shaderpacks/Fora.zip', profile: 'MEDIUM' } } })).toBeUndefined()
+  })
+
+  it('teclas: revisão, teclas válidas e prefixos de contexto', () => {
+    const c = client({
+      keybinds: {
+        revision: 1,
+        keys: { 'key.jump': 'key.keyboard.space', 'Toggle Suit Flight': 'key.keyboard.j:NONE', 'key.x': 'rm -rf', 'key.y': 'key.mouse.4:SHIFT' },
+        baseline: { 'key.jump': 'key.keyboard.space' },
+        guiOnly: ['key.trade_cycling.', 3]
+      }
+    })!
+    expect(c.keybinds).toEqual({
+      revision: 1,
+      keys: { 'key.jump': 'key.keyboard.space', 'Toggle Suit Flight': 'key.keyboard.j:NONE', 'key.y': 'key.mouse.4:SHIFT' },
+      baseline: { 'key.jump': 'key.keyboard.space' },
+      guiOnly: ['key.trade_cycling.']
+    })
+    expect(client({ keybinds: { revision: 0, keys: { 'key.jump': 'key.keyboard.space' } } })).toBeUndefined()
+  })
+})
+
 describe('syncPackFiles', () => {
   let dir: string
   const contents = new Map<string, string>() // "origem remota" falsa: path -> conteúdo
