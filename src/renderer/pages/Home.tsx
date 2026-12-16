@@ -82,6 +82,7 @@ export function Home() {
   const instances = useStore((s) => s.instances)
   const game = useStore((s) => s.game)
   const packCheck = useStore((s) => s.packCheck)
+  const packCheckFailed = useStore((s) => s.packCheckFailed)
   const version = useStore((s) => s.appInfo?.version)
   const setPage = useStore((s) => s.setPage)
   const t = useT()
@@ -176,16 +177,20 @@ export function Home() {
         <span className="animate-rise" style={{ animationDelay: '600ms' }}>
           Mirai Launcher {version && `v${version}`}
         </span>
-        {updateReady && packCheck && (
+        {updateReady && packCheck ? (
           <button
             type="button"
             data-sfx="open"
-            onClick={() => setPage('modpack')}
+            onClick={() => setPage('play')}
+            title={t('home.packUpdateHint')}
             className="animate-rise rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-accent transition-colors hover:bg-accent/20"
           >
             {t('home.packUpdate', { from: packCheck.installedVersion ?? '', to: packCheck.remote.version })}
+            <span className="ml-1.5 text-accent/70">· {t('home.packUpdateHint')}</span>
           </button>
-        )}
+        ) : packCheckFailed && config.modpack.repo ? (
+          <span className="animate-rise rounded-full border border-line/60 bg-panel/60 px-3 py-1">{t('home.packCheckFailed')}</span>
+        ) : null}
       </footer>
     </div>
   )

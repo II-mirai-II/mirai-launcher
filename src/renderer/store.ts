@@ -27,6 +27,10 @@ export interface Toast {
 }
 
 const MAX_LOG_LINES = 2000
+/** Quanto a tela de abertura espera a checagem do modpack (a do launcher tem o prazo dela, no main). */
+const STARTUP_PACK_WAIT_MS = 20_000
+/** O modpack é conferido de novo no menu quando a última checagem passa disso (e ao voltar para a janela). */
+const PACK_RECHECK_MS = 30 * 60 * 1000
 
 interface State {
   ready: boolean
@@ -42,7 +46,12 @@ interface State {
   tasks: Partial<Record<TaskKind, ProgressEvent>>
   peers: DiscoveredHost[]
   session: SessionStatus | null
+  /** Última checagem do modpack que respondeu (continua valendo se a seguinte falhar). */
   packCheck: PackCheckResult | null
+  /** A checagem mais recente do modpack não respondeu (sem internet, GitHub fora ou lento). */
+  packCheckFailed: boolean
+  packChecking: boolean
+  packCheckedAt: number
   toasts: Toast[]
   /** Atualização do próprio launcher. */
   update: UpdateState | null
@@ -51,6 +60,8 @@ interface State {
   /** O jogador escolheu seguir sem esperar a atualização da abertura. */
   updateSkipped: boolean
   skipUpdate: () => void
+  /** "Continuar sem esperar" na tela de abertura: o menu abre e as checagens seguem em segundo plano. */
+  continueStartup: () => void
   /** O modpack está sendo atualizado na abertura: a tela de atualização do pack fica na frente até terminar. */
   packStartup: boolean
 
@@ -64,6 +75,8 @@ interface State {
   refreshJava: () => Promise<void>
   refreshSession: () => Promise<void>
   checkPackSilently: () => Promise<void>
+  /** Confere o modpack no GitHub. null = não respondeu (dentro de timeoutMs, se dado). */
+  checkPack: (opts?: { timeoutMs?: number }) => Promise<PackCheckResult | null>
   /** Instala/atualiza o modpack configurado e recarrega instâncias, config e verificação. */
   installPack: () => Promise<PackSyncResult | undefined>
   saveConfig: (patch: ConfigPatch) => Promise<boolean>
@@ -71,6 +84,27 @@ interface State {
 
 let toastId = 0
 let initialized = false
+/** Libera a tela de abertura ("Continuar sem esperar"). */
+let releaseStartup: (() => void) | null = null
+/** Checagem do modpack em andamento: quem pedir de novo espera a mesma. */
+let packInFlight: Promise<PackCheckResult> | null = null
+
+function withTimeout<T>(promise: Promise<T>, ms?: number): Promise<T> {
+  if (!ms) return promise
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e: unknown) => {
+        clearTimeout(timer)
+        reject(e instanceof Error ? e : new Error(String(e)))
+      }
+    )
+  })
+}
 
 export const useStore = create<State>((set, get) => ({
   ready: false,
@@ -86,6 +120,9 @@ export const useStore = create<State>((set, get) => ({
   peers: [],
   session: null,
   packCheck: null,
+  packCheckFailed: false,
+  packChecking: false,
+  packCheckedAt: 0,
   toasts: [],
   update: null,
   updateBlocking: false,
@@ -95,8 +132,14 @@ export const useStore = create<State>((set, get) => ({
   skipUpdate: () => {
     set({ updateSkipped: true })
     void window.mirai.invoke('update:skip').catch(() => undefined)
-    // O launcher novo fica para quando fechar; o modpack, conferido na abertura, ainda é atualizado agora.
+    // O launcher novo fica para o aviso no menu (ou a próxima abertura); o modpack, conferido na abertura, ainda
+    // é atualizado agora.
     void updatePackAtStartup()
+  },
+
+  continueStartup: () => {
+    void window.mirai.invoke('update:skip').catch(() => undefined)
+    releaseStartup?.()
   },
 
   setPage: (page) => set({ page }),
@@ -117,15 +160,35 @@ export const useStore = create<State>((set, get) => ({
   refreshSession: async () => set({ session: await window.mirai.invoke('session:status') }),
 
   checkPackSilently: async () => {
-    const repo = get().config?.modpack.repo
-    if (!repo) {
-      set({ packCheck: null })
-      return
+    await get().checkPack()
+  },
+
+  checkPack: async (opts) => {
+    if (!get().config?.modpack.repo) {
+      set({ packCheck: null, packCheckFailed: false })
+      return null
+    }
+    let inFlight = packInFlight
+    if (!inFlight) {
+      set({ packChecking: true })
+      const started = window.mirai.invoke('modpack:check')
+      inFlight = packInFlight = started
+      started.then(
+        (packCheck) => set({ packCheck, packCheckFailed: false, packChecking: false, packCheckedAt: Date.now() }),
+        // Offline ou repositório inacessível: fica a última resposta boa, e o menu avisa sem atrapalhar.
+        () => set({ packCheckFailed: true, packChecking: false, packCheckedAt: Date.now() })
+      )
+      void started
+        .finally(() => {
+          if (packInFlight === started) packInFlight = null
+        })
+        .catch(() => undefined)
     }
     try {
-      set({ packCheck: await window.mirai.invoke('modpack:check') })
+      return await withTimeout(inFlight, opts?.timeoutMs)
     } catch {
-      set({ packCheck: null }) // offline ou repositório inacessível: não incomoda o usuário
+      set({ packCheckFailed: true })
+      return null
     }
   },
 
@@ -177,10 +240,11 @@ export const useStore = create<State>((set, get) => ({
     window.mirai.on('update:state', (update) => set({ update }))
 
     // Abertura: com a config na mão, a tela fica em "Procurando atualizações" enquanto confere, em paralelo, o
-    // launcher (Releases do GitHub, no máximo 10 s: ver updater.ts) e o modpack. Launcher novo: a tela de
-    // atualização assume, instala e reabre, e o modpack é conferido na próxima abertura. Senão, modpack novo já
-    // instalado antes: atualiza ali mesmo, antes do menu. A lista de Java ("java -version" em cada runtime) segue
-    // em segundo plano: não depende da internet e não precisa segurar a tela.
+    // launcher (Releases do GitHub; prazo de 20 s no main, ver updater.ts) e o modpack (mesmo prazo aqui), cada um
+    // com a sua linha de status. Launcher novo: a tela de atualização assume, instala e o instalador reabre o
+    // launcher, que confere o modpack nessa abertura. Senão, modpack novo já instalado antes: atualiza ali mesmo,
+    // antes do menu. "Continuar sem esperar" libera o menu na hora (as checagens seguem e viram avisos no menu).
+    // A lista de Java ("java -version" em cada runtime) segue em segundo plano: não depende da internet.
     try {
       const [appInfo, config, instances, game] = await Promise.all([
         window.mirai.invoke('app:info'),
@@ -195,16 +259,44 @@ export const useStore = create<State>((set, get) => ({
     }
     void get().refreshJava()
 
-    const [update] = await Promise.all([
-      window.mirai.invoke('update:startup').catch(() => null), // sem atualizador (desenvolvimento) ou falha: segue
-      get().checkPackSilently()
-    ])
+    const skipped = new Promise<'skip'>((resolve) => {
+      releaseStartup = () => resolve('skip')
+    })
+    const checks = Promise.all([
+      window.mirai
+        .invoke('update:startup')
+        .then((update) => set({ update }))
+        .catch(() => undefined), // sem atualizador (desenvolvimento) ou falha: segue
+      get().checkPack({ timeoutMs: STARTUP_PACK_WAIT_MS })
+    ]).then(() => 'done' as const)
+    const outcome = await Promise.race([checks, skipped])
+    releaseStartup = null
+    startPackRechecks()
+
+    if (outcome === 'skip') {
+      packStartupDone = true // quem pulou não fica preso na tela do modpack; o Jogar confere antes de abrir
+      set({ ready: true, updateSkipped: true })
+      return
+    }
+    const update = get().update
     const launcherUpdate = update !== null && (update.phase === 'downloading' || update.phase === 'installing')
-    if (update) set({ update })
     set({ ready: true, updateBlocking: launcherUpdate })
     if (!launcherUpdate) await updatePackAtStartup()
   }
 }))
+
+/** Confere o modpack de novo no menu: a cada 30 min e ao voltar para a janela depois disso. */
+function startPackRechecks(): void {
+  const maybe = (): void => {
+    const s = useStore.getState()
+    if (!s.config?.onboarded || !s.config.modpack.repo || s.packStartup) return
+    if (s.tasks.modpack && !s.tasks.modpack.done) return
+    if (Date.now() - s.packCheckedAt < PACK_RECHECK_MS) return
+    void s.checkPack()
+  }
+  setInterval(maybe, 5 * 60 * 1000)
+  window.addEventListener('focus', maybe)
+}
 
 let packStartupDone = false
 

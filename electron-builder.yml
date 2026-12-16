@@ -35,5 +35,9 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   shortcutName: Mirai Launcher
-  # Desinstalação limpa (dados do usuário), preservando tudo nas atualizações.
+  # A janela de progresso aparece em toda atualização: no idioma do Windows (português ou inglês), sem perguntar.
+  installerLanguages: [en_US, pt_BR]
+  displayLanguageSelector: false
+  # Desinstalação limpa (dados do usuário), preservando tudo nas atualizações; atualização visível que reabre o
+  # launcher no fim (src/main/updater.ts).
   include: build/installer.nsh

@@ -332,7 +332,8 @@ export interface HistoryItem {
 export interface UpdateState {
   /**
    * disabled: rodando sem empacotar (desenvolvimento); checking/none/error: checagem; downloading: baixando a
-   * versão nova; ready: baixada, entra ao fechar o launcher; installing: fechando para instalar e reabrir.
+   * versão nova; ready: baixada, esperando "Atualizar agora" (ou a próxima abertura); installing: chamando o
+   * instalador, que fecha e reabre o launcher.
    */
   phase: 'idle' | 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'installing' | 'error'
   current: string
@@ -342,6 +343,16 @@ export interface UpdateState {
   total?: number
   bytesPerSecond?: number
   error?: string
+  /** Instalação para todos os usuários: o Windows pede permissão (UAC) para instalar. */
+  perMachine?: boolean
+  /** Em "installing": esperando a resposta do Windows (UAC). */
+  elevating?: boolean
+  /** A última tentativa de instalar não foi: o Windows negou a permissão, ou a versão nova não entrou. */
+  installIssue?: 'declined' | 'failed'
+  /** A abertura não instala mais sozinha (tentativas demais sem sucesso): só pelo botão. */
+  manualOnly?: boolean
+  /** Esta abertura é a primeira depois de uma atualização: versão anterior → atual. */
+  applied?: { from: string; to: string }
 }
 
 export interface AppInfo {

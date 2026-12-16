@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isPresetModpack, PRESET } from '@shared/preset'
 import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress, Toggle } from '../components/ui'
 import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
+
+/** Quanto o Jogar espera a checagem do modpack antes de abrir com a versão instalada. */
+const PLAY_PACK_CHECK_MS = 15_000
 
 export function Play() {
   const config = useStore((s) => s.config)!
@@ -16,12 +19,15 @@ export function Play() {
   const defaultMajor = useStore((s) => s.appInfo?.defaultJavaMajor ?? 25)
   const saveConfig = useStore((s) => s.saveConfig)
   const installPack = useStore((s) => s.installPack)
+  const checkPack = useStore((s) => s.checkPack)
+  const notify = useStore((s) => s.notify)
   const clearLogs = useStore((s) => s.clearLogs)
   const setPage = useStore((s) => s.setPage)
   const t = useT()
 
   const logRef = useRef<HTMLPreElement>(null)
   const stick = useRef(true)
+  const [checkingPack, setCheckingPack] = useState(false)
 
   const active = instances.find((i) => i.id === config.activeInstanceId)
 
@@ -63,7 +69,24 @@ export function Play() {
   }
 
   const play = async (): Promise<void> => {
-    if (packAction && !(await installPack())) return
+    // Pack do grupo: confere no GitHub na hora de abrir (o launcher pode estar aberto há horas e o servidor já ter
+    // mudado de versão). Versão nova: atualiza antes. Sem resposta: abre com o que está instalado, avisando.
+    if (onPack) {
+      setCheckingPack(true)
+      let fresh
+      try {
+        fresh = await checkPack({ timeoutMs: PLAY_PACK_CHECK_MS })
+      } finally {
+        setCheckingPack(false)
+      }
+      if (fresh === null) {
+        if (!active?.installed) {
+          notify('error', t('play.packCheckFailedNoPack'))
+          return
+        }
+        notify('info', t('play.packCheckFailed'))
+      } else if (fresh.updateAvailable && !(await installPack())) return
+    }
     // Depois de instalar, a instância ativa passa a ser a do modpack.
     const target = useStore.getState().config?.activeInstanceId
     if (!target) return
@@ -156,7 +179,7 @@ export function Play() {
                   {t('play.stopGame')}
                 </Button>
               ) : packAction ? (
-                <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={play} busy={syncing || launching} disabled={game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={play} busy={syncing || launching || checkingPack} disabled={game.running || installing}>
                   {packAction === 'install' ? t('play.installAndPlay') : t('play.updateAndPlay')}
                 </Button>
               ) : active && !active.installed ? (
@@ -164,7 +187,7 @@ export function Play() {
                   {t('java.installShort')}
                 </Button>
               ) : (
-                <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={play} busy={launching || syncing} disabled={!active || game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={play} busy={launching || syncing || checkingPack} disabled={!active || game.running || installing}>
                   {t('nav.play')}
                 </Button>
               )}

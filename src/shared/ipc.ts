@@ -34,9 +34,11 @@ export interface IpcInvokeMap {
   'app:open': { req: { target: 'data' | 'instance' | 'logs' | 'skins'; instanceId?: string }; res: void }
   'app:openExternal': { req: string; res: void }
 
-  /** Espera a checagem de atualização da abertura (no máximo ~10 s) e devolve o estado. */
+  /** Espera a checagem de atualização da abertura (no máximo ~20 s a partir da chamada) e devolve o estado. */
   'update:startup': { req: void; res: UpdateState }
+  /** "Atualizar agora" / "Tentar de novo": instala a versão já baixada (fecha e reabre o launcher). */
   'update:install': { req: void; res: void }
+  /** "Continuar sem esperar" / "Agora não": a versão nova fica para o botão ou a próxima abertura. */
   'update:skip': { req: void; res: void }
 
   'config:get': { req: void; res: AppConfig }

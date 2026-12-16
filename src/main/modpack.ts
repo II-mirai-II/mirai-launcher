@@ -13,6 +13,7 @@ import { generateManifest, syncPackFiles } from './modpack-sync'
 import { paths } from './paths'
 import { renameServerInFile } from './servers-dat'
 import { installInstance } from './versions'
+import { ulog } from './update-log'
 import { t } from './i18n'
 
 const STATE_FILE = '.mirai-pack-state.json'
@@ -93,13 +94,18 @@ interface RemoteManifest {
 async function fetchRemoteManifest(): Promise<RemoteManifest> {
   const { repo, ref } = getConfig().modpack
   if (!repo) throw new PackError(t('err.noRepo'))
+  const started = Date.now()
   const api = API_BASE_URL
-  const pin = (api ? await resolveCommitSha(api, repo, ref, { 'User-Agent': USER_AGENT, ...(await headersFor(`${api}/`)) }) : null) ?? ref
+  const sha = api ? await resolveCommitSha(api, repo, ref, { 'User-Agent': USER_AGENT, ...(await headersFor(`${api}/`)) }) : null
+  // Sem o SHA (API fora ou limite de 60 consultas por hora por IP), lê pela branch: o CDN pode estar até ~5 min atrás.
+  if (api && !sha) ulog('warn', `modpack: a API do GitHub não deu o commit de ${repo}@${ref} (${Date.now() - started} ms); lendo pela branch`)
+  const pin = sha ?? ref
   const url = repoRaw(repo, pin, PACK_FILE_NAME)
   let text: string
   try {
     text = await fetchText(url, { headers: await headersFor(url) })
-  } catch {
+  } catch (err) {
+    ulog('warn', `modpack: não deu para ler ${PACK_FILE_NAME} de ${repo}@${pin} (${Date.now() - started} ms):`, err)
     throw new PackError(t('err.packRead', { file: PACK_FILE_NAME, repo, ref }))
   }
   let raw: unknown
@@ -121,6 +127,7 @@ export const readPackState = readState
 // ---------- API usada pelo IPC ----------
 
 export async function checkPack(): Promise<PackCheckResult> {
+  const started = Date.now()
   const remote = await fetchRemoteManifest()
   const id = packInstanceId(remote.repo)
   const inst = await findInstance(id)
@@ -132,6 +139,7 @@ export async function checkPack(): Promise<PackCheckResult> {
     state.manifestSha1 === remote.sha1 &&
     inst !== null &&
     (await isInstalled(inst))
+  ulog('info', `modpack: ${remote.manifest.name} ${remote.manifest.version} no GitHub, instalado ${state?.version ?? 'nenhum'}${upToDate ? '' : ' (atualizar)'} (${Date.now() - started} ms)`)
   return {
     remote: {
       name: remote.manifest.name,

@@ -7,12 +7,14 @@
  *
  * Opcionais: SMOKE_LANG=en roda a interface em inglês (padrão: o idioma salvo, português na primeira vez);
  * SMOKE_GALLERY=1 percorre a galeria do SkinMC (usa a internet); SMOKE_PERF=1 mede os
- * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log.
+ * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log; SMOKE_UPDATE=1 mostra cada
+ * estado da atualização do launcher (estados falsos: nada é baixado nem instalado).
  */
 import { app, BrowserWindow } from 'electron'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
+import type { UpdateState } from '../src/shared/types'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -157,6 +159,32 @@ async function perfProbe(win: BrowserWindow): Promise<void> {
   for (const [name, setup, undo] of cases) say(`perf ${name}: ${await measure(setup, undo)}`)
 }
 
+/**
+ * Telas e avisos da atualização do launcher (SMOKE_UPDATE=1): emite estados pelo mesmo canal do updater e salva
+ * um screenshot de cada. Inclui os que não dá para ver sem o caso real (permissão negada, instalação que falhou).
+ */
+async function updateStates(win: BrowserWindow): Promise<void> {
+  const { emit } = await import('../src/main/events')
+  const base = { current: '2.5.0', version: '2.5.1' }
+  const states: Array<[string, UpdateState]> = [
+    ['baixando', { ...base, phase: 'downloading', percent: 42, transferred: 47e6, total: 112e6, bytesPerSecond: 9e6 }],
+    ['pronta', { ...base, phase: 'ready', percent: 100 }],
+    ['instalando-uac', { ...base, phase: 'installing', perMachine: true, elevating: true }],
+    ['instalando', { ...base, phase: 'installing', perMachine: false }],
+    ['negada', { ...base, phase: 'ready', installIssue: 'declined' }],
+    ['falhou', { ...base, phase: 'ready', installIssue: 'failed', manualOnly: true }],
+    ['atualizado', { current: '2.5.1', phase: 'none', applied: { from: '2.5.0', to: '2.5.1' } }]
+  ]
+  for (const [name, state] of states) {
+    emit('update:state', state)
+    await wait(700)
+    writeFileSync(join(shots!, `U-${name}.png`), (await win.webContents.capturePage()).toPNG())
+    say(`ok: atualização ${name}`)
+  }
+  emit('update:state', { current: '2.5.0', phase: 'none' })
+  await wait(500)
+}
+
 const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
 const L = (key: MessageKey): string => translate(LANG, key)
 const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
@@ -208,6 +236,7 @@ void app.whenReady().then(async () => {
     await wait(800)
     writeFileSync(join(shots, '00-Inicio.png'), (await win.webContents.capturePage()).toPNG())
     say('ok: Início')
+    if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
 
     const clickButton = (label: string): Promise<unknown> =>
       win.webContents.executeJavaScript(`

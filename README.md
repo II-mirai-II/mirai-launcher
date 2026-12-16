@@ -19,7 +19,7 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | Recurso | Como funciona |
 |---|---|
 | **Instala tudo** | Java (Eclipse Temurin, na pasta do launcher; o Java do sistema não é alterado), Minecraft, NeoForge e o modpack, conferindo o SHA-1 de cada arquivo. |
-| **Atualiza ao abrir** | Antes do menu, confere ao mesmo tempo se há launcher novo e modpack novo, e instala os dois. Detalhes em [Atualização automática](#atualização-automática). |
+| **Atualiza ao abrir** | Antes do menu, confere ao mesmo tempo se há launcher novo e modpack novo e instala os dois à vista, reabrindo sozinho. O **Jogar** confere o modpack de novo antes de abrir o jogo. Detalhes em [Atualização automática](#atualização-automática). |
 | **Nick, skin e capa** | Galeria do [SkinMC](https://skinmc.net) dentro do launcher, arquivo próprio (arrastar o PNG) e as 12 últimas usadas, com prévia 3D. O servidor de sessão do launcher leva skin e capa a todos os jogadores. |
 | **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis do Complementary Reimagined. O que o jogador muda no jogo continua dele. Veja [Gráficos](#gráficos). |
 | **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
@@ -164,11 +164,13 @@ npm run release      # instalador + Release no GitHub: os launchers instalados s
 
 O launcher se atualiza sozinho pelos Releases deste repositório (`electron-updater`, código em `src/main/updater.ts`, origem em `publish` do `electron-builder.yml`).
 
-- **Ao abrir**, antes do menu, a tela *Procurando atualizações* confere ao mesmo tempo o `latest.yml` do último Release (espera no máximo 10 s) e o modpack. Havendo launcher novo, mostra *Atualizando o launcher* com o progresso, instala em silêncio e reabre já atualizado; o modpack é conferido de novo nessa reabertura. O download é diferencial (pelo `.blockmap`): só baixa o que mudou.
-- Sem launcher novo, e com o modpack já instalado mas desatualizado (ou com arquivo faltando), mostra *Atualizando o Survival Plus* e sincroniza antes do menu. A primeira instalação continua nas boas-vindas; com o jogo aberto, nada é tocado; sem internet, o menu abre normal e o botão **Jogar** tenta de novo.
-- **Com o launcher aberto**, confere de novo a cada 4 h. Uma versão achada assim não interrompe nada: aparece *Launcher X pronto* com o botão *Reiniciar agora*, e ela entra quando o launcher fechar.
-- Sem internet, ou com o GitHub fora do ar, o launcher abre normal na versão atual (o motivo fica em `updater.log` na pasta de dados).
-- Quem instalou "para todos os usuários" vê o aviso de administrador do Windows a cada atualização. "Só para mim" atualiza sem aviso.
+- **Ao abrir**, antes do menu, a tela *Procurando atualizações* confere ao mesmo tempo o `latest.yml` do último Release e o modpack, com uma linha de status para cada um. A tela espera no máximo 20 s e oferece *Continuar sem esperar* depois de 5 s. O download é diferencial (pelo `.blockmap`): só baixa o que mudou.
+- **Havendo launcher novo**, a tela *Atualizando o launcher* mostra o download. Depois mostra *Instalando o launcher X*: o launcher chama o instalador ele mesmo, sem o modo silencioso, e fecha. O instalador mostra só a janela de progresso, sem perguntas, e no fim abre o launcher já atualizado, que avisa *Launcher atualizado para a versão X* com o link *O que mudou*. O modpack é conferido de novo nessa reabertura.
+- **Instalação "para todos os usuários"**: a permissão do Windows (UAC) é pedida com o launcher ainda aberto, que avisa para clicar em *Sim*. Se a pessoa disser *Não*, o launcher continua aberto e oferece *Tentar de novo* ou *Agora não*. O modo vem do registro do instalador (`HKLM`/`HKCU\Software\{GUID}`), não da permissão de escrita na pasta.
+- **Com o launcher aberto**, a checagem se repete a cada 4 h, 15 min depois de um erro, e ao voltar para a janela se a última tiver mais de 2 h. Uma versão achada assim não interrompe nada: um aviso no canto mostra o download e depois *Atualizar agora*. Se ninguém clicar, ela entra na próxima abertura, de forma visível. Fechar o launcher nunca instala nada escondido.
+- **Marcador** `update-pending.json` (pasta de dados): gravado antes de chamar o instalador, diz na abertura seguinte se a versão entrou, se o instalador ainda está rodando (quem abre o atalho no meio só fecha, e o instalador reabre) ou se não terminou. Depois de 2 tentativas sem sucesso para a mesma versão, a abertura para de tentar sozinha e fica o botão *Tentar de novo*.
+- **Modpack**: sem launcher novo, e com o pack já instalado mas desatualizado (ou com arquivo faltando), mostra *Atualizando o Survival Plus* antes do menu. A primeira instalação continua nas boas-vindas; com o jogo aberto, nada é tocado. O pack é conferido de novo a cada 30 min no menu e **sempre ao clicar em Jogar**: se o servidor mudou de versão, atualiza antes de abrir. Sem resposta do GitHub, o menu avisa e o *Jogar* abre com a versão instalada.
+- **Logs** na pasta de dados: `updater.log` (esta abertura; a anterior fica em `updater.old.log`), com o tempo de cada fase do launcher e do modpack, e `update-install.log`, escrito pelo próprio instalador (incluindo a reabertura).
 
 **Publicar uma versão:**
 
@@ -176,7 +178,7 @@ O launcher se atualiza sozinho pelos Releases deste repositório (`electron-upda
 2. Faça o commit e o `git push`, e rode `npm run release` (com o `gh` logado: `gh auth login`). Ele gera o instalador e cria o Release `v<versão>` com o instalador, o `.blockmap` e o `latest.yml`, depois confere pela URL pública que o `latest.yml` bate com o instalador (`scripts/release.mjs`).
 3. Pronto: cada launcher instalado se atualiza ao abrir.
 
-Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a origem e `MIRAI_UPDATE_DRY=1` faz tudo menos instalar.
+Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a origem, `MIRAI_UPDATE_DRY=1` faz tudo menos instalar e `MIRAI_UPDATE_RECHECK_MS=<ms>` encurta a checagem periódica. Versões de teste saem do mesmo código com `npx electron-builder --win --x64 --publish never -c.extraMetadata.version=2.4.90 -c.directories.output=<pasta>`.
 
 > No VS Code, se a variável `ELECTRON_RUN_AS_NODE=1` estiver definida no terminal, remova-a antes de rodar o Electron (`Remove-Item Env:\ELECTRON_RUN_AS_NODE`), ou o app abre como Node puro.
 
@@ -188,8 +190,8 @@ Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React
 |---|---|
 | `scripts/smoke.ts` | Instala Java 25 e Minecraft + NeoForge de verdade e abre o jogo com o authlib-injector (`SMOKE_STEPS=java25,install,launch`). |
 | `scripts/modpack-smoke.ts` | Gerar manifesto → instalar → atualizar → remover, contra um servidor HTTP local (`MIRAI_RAW_BASE_URL`, hook só para testes). |
-| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. |
-| `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
+| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). |
+| `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* (com as linhas de status) → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
 
 Use um `SMOKE_DIR` curto: caminhos acima de 260 caracteres quebram o carregamento das DLLs do LWJGL no Windows. Lembre de remover `ELECTRON_RUN_AS_NODE` do ambiente (veja acima).
 

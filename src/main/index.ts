@@ -6,7 +6,7 @@ import { stopGame } from './launch'
 import { shutdownSession } from './session'
 import { migrateLegacyDataDir } from './paths'
 import { setupTray, showWindow } from './tray'
-import { startUpdater } from './updater'
+import { finishingUpdate, recheckIfStale, startUpdater, updateState } from './updater'
 
 const isDev = !app.isPackaged && process.env['ELECTRON_RENDERER_URL'] !== undefined
 
@@ -41,7 +41,18 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    // Primeira abertura depois de atualizar: quem abriu foi o instalador, e o Windows não deixa a janela ir para
+    // a frente sozinha. "Sempre no topo" por um instante traz o launcher para a frente.
+    if (updateState().applied) {
+      win.setAlwaysOnTop(true)
+      win.show()
+      win.focus()
+      setTimeout(() => !win.isDestroyed() && win.setAlwaysOnTop(false), 1500)
+    } else {
+      win.show()
+    }
+  })
 
   // Links externos abrem no navegador; o app nunca navega para fora.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -78,9 +89,16 @@ if (!gotLock) {
     }
     await migrateLegacyDataDir()
     await loadConfig()
+    // Abriram o atalho com o instalador da versão nova ainda trabalhando: fecha e deixa o instalador reabrir.
+    if (await finishingUpdate()) {
+      app.quit()
+      return
+    }
     registerIpc()
     startUpdater()
     setupTray(createWindow())
+    // Voltou para o launcher (ou ele saiu da bandeja) depois de horas: confere de novo se há versão nova.
+    app.on('browser-window-focus', () => recheckIfStale())
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

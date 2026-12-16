@@ -1,7 +1,7 @@
 /**
  * Smoke test da abertura: abre a janela real com uma pasta de dados já instalada e confere que o modpack
- * desatualizado é atualizado antes do menu aparecer (tela "Procurando atualizações", depois "Atualizando o
- * <pack>", depois o menu), registrando quanto tempo ficou em cada tela.
+ * desatualizado é atualizado antes do menu aparecer (tela "Procurando atualizações" com as linhas de status do
+ * launcher e do modpack, depois "Atualizando o <pack>", depois o menu), registrando quanto tempo ficou em cada tela.
  *
  *   BUILD_SMOKE=1 npx electron-vite build
  *   SMOKE_DIR=<appData> SHOTS_DIR=<saida> electron out/main/startup-smoke.js
@@ -53,18 +53,21 @@ void app.whenReady().then(async () => {
     await win.loadFile(join(__dirname, '../renderer/index.html'))
 
     // Cada tela da abertura, na ordem em que aparece: a primeira vez de cada uma vira screenshot.
+    // As telas de abertura e de atualização têm data-screen (src/renderer/components/UpdateScreen.tsx).
     const screenOf = `(() => {
-      const buttons = document.querySelectorAll('button').length
-      if (buttons > 2) return 'menu'
-      if (document.querySelector('.animate-spin') && buttons === 0) return 'checando: ' + document.body.textContent.trim()
-      const h1 = document.querySelector('h1')?.textContent ?? ''
-      return h1 ? 'tela: ' + h1 : 'carregando'
+      const el = document.querySelector('[data-screen]')
+      if (el) return el.dataset.screen + ': ' + el.textContent.trim()
+      return document.querySelectorAll('button').length > 2 ? 'menu' : 'carregando'
     })()`
     const seen: string[] = []
     const deadline = Date.now() + 15 * 60_000
+    let last = ''
     while (Date.now() < deadline) {
       const screen: string = await win.webContents.executeJavaScript(screenOf)
       const kind = screen.split(':')[0]
+      // Na tela de abertura as linhas de status mudam: cada mudança vai para o log.
+      if (screen !== last && kind === 'checando' && seen[seen.length - 1] === kind) say(`${((Date.now() - t0) / 1000).toFixed(1)} s: ${screen}`)
+      last = screen
       if (seen[seen.length - 1] !== kind) {
         seen.push(kind)
         say(`${((Date.now() - t0) / 1000).toFixed(1)} s: ${screen}`)
