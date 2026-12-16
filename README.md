@@ -1,32 +1,79 @@
 # Mirai Launcher
 
-Launcher independente para **testar mods NeoForge** em equipe. Instala o Java, o Minecraft e o NeoForge na combinação que você escolher, sincroniza um modpack a partir do GitHub e faz todos verem as skins uns dos outros em sessões de teste (LAN ou servidor dedicado).
+Launcher de Minecraft Java para Windows, feito para o servidor **Survival Plus**. Ele instala o jogo e o modpack, mantém os dois atualizados, ajusta os gráficos ao PC de cada jogador e dá a todos nick, skin e capa que os outros veem no jogo.
 
-> **Aviso legal:** este **não é um produto oficial do Minecraft**. Não é aprovado, afiliado nem associado à Mojang Studios ou à Microsoft. "Minecraft" é marca registrada da Mojang Synergies AB. O launcher não distribui arquivos do jogo: tudo é baixado dos servidores oficiais (Mojang, NeoForge, Adoptium). Para jogar é preciso ter o Minecraft: Java Edition. O modo de login é um modo local de teste por nickname, voltado a desenvolvimento de mods.
+O launcher e o modpack são projetos separados. O modpack mora em [II-mirai-II/survival-plus](https://github.com/II-mirai-II/survival-plus): lá ficam os mods, as configs, as teclas e os níveis de gráficos. O launcher lê o manifesto que esse repositório publica e aplica tudo no PC do jogador. O instalador publicado aqui vem configurado para o Survival Plus. Sem essa configuração (`PRESET = null`), ele funciona com qualquer modpack NeoForge publicado no GitHub.
 
-## Para quem usa
+> **Aviso legal:** este **não é um produto oficial do Minecraft**. Não é aprovado, afiliado nem associado à Mojang Studios ou à Microsoft. "Minecraft" é marca registrada da Mojang Synergies AB. O launcher não distribui arquivos do jogo: tudo é baixado dos servidores oficiais (Mojang, NeoForge, Adoptium). Para jogar é preciso ter o Minecraft: Java Edition. O login é por nickname, validado pelo servidor de sessão do próprio launcher, que também distribui as skins e as capas.
 
-1. **Versões → Instalar Java 25 (LTS).** Baixa o Eclipse Temurin do Adoptium para a pasta do launcher; o Java do sistema não é alterado.
-2. **Versões → Nova instância.** Escolha Minecraft + NeoForge (a versão mais recente do NeoForge já vem selecionada) e clique em *Criar e instalar*.
-3. **Personalizar.** Defina seu nickname e escolha sua skin (PNG 64×64 ou 64×32) e, se quiser, uma capa (PNG 64×32). Há pré-visualização 3D.
-   - **Galeria de skins / Galeria de capas:** mostra as skins e capas da comunidade do [SkinMC](https://skinmc.net) dentro do launcher (em alta, melhores, novas…), com busca pelo nome. Clicar mostra a prévia no boneco; nada muda até você clicar em **Usar**. A prévia tem o link para a página do autor.
-   - **Arquivo próprio:** *Escolher arquivo...* ou arraste o PNG para o card *Skin* ou *Capa*. Também passa pela prévia.
-   - **Usadas recentemente:** as últimas 12 skins e 12 capas ficam guardadas (em `skins/historico`) para voltar a elas com um clique.
-4. **Jogar.** O console mostra a saída do jogo e dos seus mods.
+## Baixar
 
-**Memória do jogo.** Por padrão a RAM é ajustada automaticamente conforme a memória do computador (PC de 4 GB → 3 GB para o jogo, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB). Em *Configurações* dá para desligar o modo automático e escolher o valor no controle deslizante.
+Instalador: **[Releases › última versão](https://github.com/II-mirai-II/mirai-launcher/releases/latest)** (`Mirai-Launcher-Setup-x.y.z.exe`). Precisa de Windows 10 ou 11 de 64 bits. Depois de instalado, ele se atualiza sozinho.
 
-**Idioma.** O botão 🌐 no canto do menu troca o launcher entre português (padrão) e inglês. O jogo abre no mesmo idioma: ao clicar em *Jogar*, o launcher grava `lang:pt_br` ou `lang:en_us` no `options.txt` da instância. Quem escolher outro idioma dentro do jogo (espanhol, por exemplo) continua com ele. As traduções ficam em `src/shared/locales/` (`pt.ts` é a referência; o TypeScript recusa compilar um idioma com chave faltando).
+Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 
-Versões antigas do Minecraft pedem outro Java (17, 21). O launcher instala o Java exigido automaticamente na primeira vez, ou você pode instalá-lo manualmente em *Versões*.
+Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md): ele cobre o convite do Tailscale, o launcher, a skin e as teclas.
+
+## O que ele faz
+
+| Recurso | Como funciona |
+|---|---|
+| **Instala tudo** | Java (Eclipse Temurin, na pasta do launcher; o Java do sistema não é alterado), Minecraft, NeoForge e o modpack, conferindo o SHA-1 de cada arquivo. |
+| **Atualiza ao abrir** | Antes do menu, confere ao mesmo tempo se há launcher novo e modpack novo, e instala os dois. Detalhes em [Atualização automática](#atualização-automática). |
+| **Nick, skin e capa** | Galeria do [SkinMC](https://skinmc.net) dentro do launcher, arquivo próprio (arrastar o PNG) e as 12 últimas usadas, com prévia 3D. O servidor de sessão do launcher leva skin e capa a todos os jogadores. |
+| **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis do Complementary Reimagined. O que o jogador muda no jogo continua dele. Veja [Gráficos](#gráficos). |
+| **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
+| **Memória automática** | RAM do jogo pela memória do PC: 4 GB → 3 GB, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*. |
+| **Jogar** | Abre o jogo já entrando no servidor do grupo (dá para desligar na tela *Jogar*). Enquanto o jogo está aberto, o launcher fica na bandeja do Windows (opcional). |
+| **Idioma** | Português ou inglês (botão 🌐 no menu). O jogo abre no mesmo idioma; quem escolher outro dentro do jogo continua com ele. |
+
+### Telas
+
+| Tela | Para quê |
+|---|---|
+| **Jogar** | Abrir o jogo e ver o console (saída do Minecraft e do launcher). |
+| **Personalizar** | Nick, skin e capa. |
+| **Sessão** | De onde vêm as skins: só neste PC, hospedando na LAN, ou entrando na sessão de outro launcher ou de um servidor dedicado. Também tem o assistente de servidor dedicado. |
+| **Modpack** | Instalar e atualizar um modpack do GitHub, ou publicar o seu. |
+| **Versões** | Instalar Java e criar instâncias avulsas de Minecraft + NeoForge. |
+| **Configurações** | Gráficos, memória, bandeja, sons da interface e pasta de dados. |
+
+## Gráficos
+
+Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader, as opções de vídeo (`options.txt`) e as do Sodium (`sodium-options.json`) que o modpack definiu para esse nível em `client.presets`.
+
+| Nível | Shader (Complementary Reimagined) |
+|---|---|
+| Ultra | HIGH |
+| Alto | MEDIUM |
+| Médio | LOW |
+| Baixo | VERYLOW |
+| Muito baixo | POTATO |
+| Mínimo | desligado |
+
+- **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e *Configurações* tem o botão para medir de novo.
+- **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Monitor de 120 Hz ou mais ganha um pouco de folga para FPS alto.
+- **Limites:** a VRAM e a RAM limitam o nível. O processador limita a distância de renderização e as entidades, e o shader fica no máximo um nível acima do nível do processador. Notebook também ganha um pouco de folga, porque esquenta e baixa o clock em sessões longas.
+- **Mudanças do jogador:** o launcher grava o que aplicou em `instância/.mirai-graphics.json`. Uma opção que o jogador mudou no jogo fica com ele; as outras seguem o nível. *Restaurar recomendado* volta tudo ao nível.
+- Em *Configurações › Gráficos* aparecem a análise deste PC, o nível escolhido e um seletor para fixar outro nível.
+
+## Teclas
+
+O modpack publica um mapa de teclas (`client.keybinds`: `revision`, `keys`, `guiOnly`). O launcher só mexe nas linhas `key_*` do `options.txt`, e só quando o `revision` muda. O registro do que ele aplicou fica em `instância/.mirai-keys.json`. Para cada ação:
+
+- se o jogador não mudou a tecla, ela recebe a do mapa novo;
+- se o jogador mudou e o pack também mudou essa ação, vale o mapa novo;
+- se o jogador mudou e o pack não, a tecla do jogador fica, a menos que colida com outra ação no mesmo contexto (no mundo ou com tela aberta).
+
+O log do launcher lista o que trocou e o que manteve.
 
 ## Launcher pré-configurado para um grupo (preset)
 
-O arquivo `src/shared/preset.ts` define o que vem embutido no instalador: o repositório do modpack, o endereço do servidor de sessão e o servidor Minecraft do grupo. Com ele preenchido, quem instala o launcher:
+O arquivo `src/shared/preset.ts` define o que vem embutido no instalador: o repositório do modpack, o endereço do servidor de sessão e o servidor Minecraft do grupo. Hoje ele aponta para o Survival Plus (`II-mirai-II/survival-plus`, branch `main`) e para a máquina do grupo no Tailscale. `retiredModpacks` lista modpacks antigos do grupo: quem ainda estiver num deles passa para o atual. Com o preset preenchido, quem instala o launcher:
 
-1. vê uma tela de boas-vindas que pede só o **nick** e, se o servidor exigir, a **senha da sessão**. A senha e o nick são conferidos ali mesmo;
+1. vê uma tela de boas-vindas que pede só o **nick** (e a **senha da sessão**, se o servidor exigir). A senha e o nick são conferidos ali mesmo;
 2. clica em **Começar**: o modpack e o Java são instalados sozinhos;
-3. clica em **Jogar**: o launcher atualiza o modpack se houver versão nova e o jogo já abre **entrando no servidor** (dá para desligar isso na tela *Jogar*).
+3. clica em **Jogar**: o jogo abre **entrando no servidor**.
 
 A senha **nunca** vai no preset nem no instalador. Para um launcher genérico, sem nada embutido, use `PRESET = null`. Depois de mudar o preset, gere o instalador de novo (`npm run dist`). Uma instalação já existente só recebe os campos que estavam vazios e vê as boas-vindas uma vez; o botão *Configurar manualmente* pula a tela.
 
@@ -53,17 +100,20 @@ O repositório do modpack precisa de um `mirai-pack.json` na raiz:
 
 - `path` é relativo à pasta da instância, sempre com `/`.
 - `overwrite: false` só baixa se o arquivo não existir (não pisa em configs locais).
-- `url` (https) é opcional, para arquivos fora do repositório (ex.: asset de um Release; o GitHub limita arquivos a 100 MB).
+- `url` (https) é opcional, para arquivos fora do repositório (ex.: um mod no CDN do Modrinth ou um asset de Release; o GitHub limita arquivos a 100 MB).
+- `client` é opcional: resource packs ligados por padrão, níveis de gráficos (`presets`, `videoBaseline`) e o mapa de teclas (`keybinds`). O Survival Plus gera tudo isso com `node tools/build.mjs` (veja o README de lá).
 
-**Dono do modpack:** use a seção *Publicar o seu modpack* da aba Modpack. Escolha a pasta do repositório, preencha nome/versão/Minecraft/NeoForge e o launcher gera o `mirai-pack.json` com todos os hashes. Depois: `git add . && git commit && git push`. **Aumente a versão a cada publicação.**
+**Dono do modpack:** use a seção *Publicar o seu modpack* da aba Modpack. Escolha a pasta do repositório, preencha nome/versão/Minecraft/NeoForge e o launcher gera o `mirai-pack.json` com todos os hashes. Depois: `git add . && git commit && git push`. **Aumente a versão a cada publicação.** O Survival Plus não usa esse botão, porque tem o próprio script de build (o botão só enxerga arquivos locais e apagaria os links do Modrinth).
 
 Regras de segurança da sincronização:
 
 - Só são removidos arquivos que o próprio launcher instalou e que saíram do manifesto, e apenas se continuarem idênticos ao instalado (edição do usuário é preservada).
-- Mods que você colocou à mão em `mods/` (por exemplo, o mod que está desenvolvendo) **nunca** são tocados.
+- Mods que você colocou à mão em `mods/` **nunca** são tocados.
 - Caminhos absolutos ou com `..` no manifesto são recusados.
 - Repositório privado: salve um token de leitura (Contents: read). Ele fica criptografado pelo Windows e só é enviado ao GitHub.
 - O GitHub pode manter o `raw.githubusercontent.com` em cache por alguns minutos depois de um push.
+
+Guia completo: [MODPACK-GITHUB.md](MODPACK-GITHUB.md).
 
 ## Skins para todos (LAN e servidor dedicado)
 
@@ -73,7 +123,7 @@ Todos os jogos precisam usar o **mesmo servidor de sessão** (compatível com Yg
 |---|---|
 | **Solo** | Servidor de skins só na sua máquina. |
 | **Hospedar na LAN** | Sobe o servidor na rede e anuncia por broadcast UDP (porta 25586). No jogo, abra o mundo para LAN. |
-| **Entrar numa sessão** | Lista os hosts encontrados na LAN, ou aceita o endereço `host:porta` de outro launcher ou de um servidor dedicado. |
+| **Entrar numa sessão** | Lista os hosts encontrados na LAN, ou aceita o endereço `host:porta` de outro launcher ou de um servidor dedicado. É o modo do Survival Plus. |
 
 Para jogar junto na LAN: o host ativa *Hospedar na LAN*, clica em *Jogar* e usa "Abrir para LAN"; os outros escolhem *Entrar numa sessão*, clicam no host e clicam em *Jogar*. Na primeira vez, o firewall do Windows pede permissão (permita para redes privadas).
 
@@ -89,7 +139,7 @@ node mirai-session-server.cjs --public-host meu.dominio --port 25585 [--password
 
 `--public-host` é obrigatório: é o endereço que vai dentro das URLs de skin que os outros clientes baixam. Libere no firewall a porta da sessão (25585) e a do jogo (25565).
 
-Operadora com CGNAT: se ela entrega IPv6 e todos os jogadores têm IPv6, dá para conectar direto pelo IPv6, com um nome de DDNS e o servidor de sessão com `--host ::`; se ela liberar duas portas externas, também dá para conectar direto; sem nenhum dos dois, use uma rede privada do Tailscale. Os três roteiros estão no [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md).
+Operadora com CGNAT: se ela entrega IPv6 e todos os jogadores têm IPv6, dá para conectar direto pelo IPv6, com um nome de DDNS e o servidor de sessão com `--host ::`; se ela liberar duas portas externas, também dá para conectar direto; sem nenhum dos dois, use uma rede privada do Tailscale. Os três roteiros estão no [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md). A montagem real do Survival Plus (Tailscale, horários, Discord, atualização automática) está em `servidor-linux/` no repositório do modpack.
 
 As capas viajam pelo mesmo caminho das skins. Um servidor dedicado já instalado precisa receber o `mirai-session-server.cjs` novo; com o antigo nada quebra, mas as capas não aparecem.
 
@@ -108,6 +158,8 @@ npm run dist         # instalador NSIS em release/ (sem publicar)
 npm run release      # instalador + Release no GitHub: os launchers instalados se atualizam sozinhos
 ```
 
+**Idiomas:** as traduções ficam em `src/shared/locales/` (`pt.ts` é a referência; o TypeScript recusa compilar um idioma com chave faltando). Ao clicar em *Jogar*, o launcher grava `lang:pt_br` ou `lang:en_us` no `options.txt` da instância, a menos que o jogador tenha escolhido outro idioma no jogo.
+
 ### Atualização automática
 
 O launcher se atualiza sozinho pelos Releases deste repositório (`electron-updater`, código em `src/main/updater.ts`, origem em `publish` do `electron-builder.yml`).
@@ -120,7 +172,7 @@ O launcher se atualiza sozinho pelos Releases deste repositório (`electron-upda
 
 **Publicar uma versão:**
 
-1. Suba a `version` do `package.json` (semver: `2.1.0` → `2.1.1`). Ela precisa ser maior que a anterior, ou ninguém recebe.
+1. Suba a `version` do `package.json` (semver: `2.4.0` → `2.4.1`). Ela precisa ser maior que a anterior, ou ninguém recebe.
 2. Faça o commit e o `git push`, e rode `npm run release` (com o `gh` logado: `gh auth login`). Ele gera o instalador e cria o Release `v<versão>` com o instalador, o `.blockmap` e o `latest.yml`, depois confere pela URL pública que o `latest.yml` bate com o instalador (`scripts/release.mjs`).
 3. Pronto: cada launcher instalado se atualiza ao abrir.
 
@@ -128,7 +180,7 @@ Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a
 
 > No VS Code, se a variável `ELECTRON_RUN_AS_NODE=1` estiver definida no terminal, remova-a antes de rodar o Electron (`Remove-Item Env:\ELECTRON_RUN_AS_NODE`), ou o app abre como Node puro.
 
-Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React), `src/shared` (tipos e contrato IPC), `src/session-server` (servidor de sessão; não depende do Electron).
+Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React), `src/shared` (tipos, contrato IPC e a lógica pura de gráficos, teclas e memória, coberta pelos testes em `tests/`), `src/session-server` (servidor de sessão; não depende do Electron).
 
 **Smoke tests reais** (rodam sob o Electron, com dados isolados em `SMOKE_DIR`; compile com `BUILD_SMOKE=1 npx electron-vite build`):
 
