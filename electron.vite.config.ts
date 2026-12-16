@@ -10,6 +10,7 @@ const mainInput: Record<string, string> = { index: resolve(__dirname, 'src/main/
 if (process.env.BUILD_SMOKE === '1') {
   mainInput.smoke = resolve(__dirname, 'scripts/smoke.ts')
   mainInput['ui-smoke'] = resolve(__dirname, 'scripts/ui-smoke.ts')
+  mainInput['startup-smoke'] = resolve(__dirname, 'scripts/startup-smoke.ts')
   mainInput['modpack-smoke'] = resolve(__dirname, 'scripts/modpack-smoke.ts')
   mainInput['join-smoke'] = resolve(__dirname, 'scripts/join-smoke.ts')
   mainInput['tray-smoke'] = resolve(__dirname, 'scripts/tray-smoke.ts')

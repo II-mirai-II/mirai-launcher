@@ -1,6 +1,6 @@
 import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
-import { Button } from './ui'
+import { Button, TaskProgress } from './ui'
 
 const mb = (bytes = 0): string => (bytes / 1024 / 1024).toFixed(1)
 
@@ -34,6 +34,27 @@ export function UpdateScreen() {
             {t('update.skip')}
           </button>
         )}
+      </div>
+    </div>
+  )
+}
+
+/** Tela cheia enquanto o modpack é atualizado na abertura, antes do menu. */
+export function PackUpdateScreen() {
+  const pack = useStore((s) => s.packCheck)
+  const task = useStore((s) => s.tasks.modpack)
+  const t = useT()
+
+  return (
+    <div className="relative z-40 flex h-full items-center justify-center px-6">
+      <div className="w-full max-w-md rounded-2xl border border-line/80 bg-panel/90 p-7 text-center shadow-[0_16px_60px_-24px_rgb(0_0_0/0.9)] backdrop-blur-md">
+        <h1 className="text-lg font-semibold">{t('update.packUpdating', { name: pack?.remote.name ?? '' })}</h1>
+        {pack?.installedVersion && (
+          <p className="mt-1 text-sm text-muted">
+            {pack.installedVersion} → <span className="text-ink">{pack.remote.version}</span>
+          </p>
+        )}
+        <div className="mt-6 text-left">{task ? <TaskProgress event={task} /> : <p className="text-center text-xs text-muted">{t('update.packStarting')}</p>}</div>
       </div>
     </div>
   )

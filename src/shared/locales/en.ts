@@ -36,6 +36,9 @@ export const en: Messages = {
   'pack.ready': 'Modpack v{version} ready: {parts}.',
 
   // Atualização do launcher
+  'update.checking': 'Checking for updates...',
+  'update.packUpdating': 'Updating {name}',
+  'update.packStarting': 'Checking the files...',
   'update.reopening': 'Reopening the launcher...',
   'update.updating': 'Updating the launcher',
   'update.installing': 'Installing. The launcher will close and reopen on its own.',

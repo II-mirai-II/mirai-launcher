@@ -112,7 +112,8 @@ npm run release      # instalador + Release no GitHub: os launchers instalados s
 
 O launcher se atualiza sozinho pelos Releases deste repositório (`electron-updater`, código em `src/main/updater.ts`, origem em `publish` do `electron-builder.yml`).
 
-- **Ao abrir**, ele confere o `latest.yml` do último Release (espera no máximo 10 s). Havendo versão nova, mostra *Atualizando o launcher* com o progresso, instala em silêncio e reabre já atualizado. O download é diferencial (pelo `.blockmap`): só baixa o que mudou.
+- **Ao abrir**, antes do menu, a tela *Procurando atualizações* confere ao mesmo tempo o `latest.yml` do último Release (espera no máximo 10 s) e o modpack. Havendo launcher novo, mostra *Atualizando o launcher* com o progresso, instala em silêncio e reabre já atualizado; o modpack é conferido de novo nessa reabertura. O download é diferencial (pelo `.blockmap`): só baixa o que mudou.
+- Sem launcher novo, e com o modpack já instalado mas desatualizado (ou com arquivo faltando), mostra *Atualizando o Survival Plus* e sincroniza antes do menu. A primeira instalação continua nas boas-vindas; com o jogo aberto, nada é tocado; sem internet, o menu abre normal e o botão **Jogar** tenta de novo.
 - **Com o launcher aberto**, confere de novo a cada 4 h. Uma versão achada assim não interrompe nada: aparece *Launcher X pronto* com o botão *Reiniciar agora*, e ela entra quando o launcher fechar.
 - Sem internet, ou com o GitHub fora do ar, o launcher abre normal na versão atual (o motivo fica em `updater.log` na pasta de dados).
 - Quem instalou "para todos os usuários" vê o aviso de administrador do Windows a cada atualização. "Só para mim" atualiza sem aviso.
@@ -136,6 +137,7 @@ Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React
 | `scripts/smoke.ts` | Instala Java 25 e Minecraft + NeoForge de verdade e abre o jogo com o authlib-injector (`SMOKE_STEPS=java25,install,launch`). |
 | `scripts/modpack-smoke.ts` | Gerar manifesto → instalar → atualizar → remover, contra um servidor HTTP local (`MIRAI_RAW_BASE_URL`, hook só para testes). |
 | `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. |
+| `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
 
 Use um `SMOKE_DIR` curto: caminhos acima de 260 caracteres quebram o carregamento das DLLs do LWJGL no Windows. Lembre de remover `ELECTRON_RUN_AS_NODE` do ambiente (veja acima).
 

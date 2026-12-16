@@ -34,6 +34,9 @@ export const pt = {
   'pack.ready': 'Modpack v{version} pronto: {parts}.',
 
   // Atualização do launcher
+  'update.checking': 'Procurando atualizações...',
+  'update.packUpdating': 'Atualizando o {name}',
+  'update.packStarting': 'Conferindo os arquivos...',
   'update.reopening': 'Reabrindo o launcher...',
   'update.updating': 'Atualizando o launcher',
   'update.installing': 'Instalando. O launcher fecha e abre de novo sozinho.',

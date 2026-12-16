@@ -51,6 +51,8 @@ interface State {
   /** O jogador escolheu seguir sem esperar a atualização da abertura. */
   updateSkipped: boolean
   skipUpdate: () => void
+  /** O modpack está sendo atualizado na abertura: a tela de atualização do pack fica na frente até terminar. */
+  packStartup: boolean
 
   setPage: (page: Page) => void
   init: () => Promise<void>
@@ -88,10 +90,13 @@ export const useStore = create<State>((set, get) => ({
   update: null,
   updateBlocking: false,
   updateSkipped: false,
+  packStartup: false,
 
   skipUpdate: () => {
     set({ updateSkipped: true })
     void window.mirai.invoke('update:skip').catch(() => undefined)
+    // O launcher novo fica para quando fechar; o modpack, conferido na abertura, ainda é atualizado agora.
+    void updatePackAtStartup()
   },
 
   setPage: (page) => set({ page }),
@@ -171,9 +176,11 @@ export const useStore = create<State>((set, get) => ({
     window.mirai.on('session:peers', (peers) => set({ peers }))
     window.mirai.on('update:state', (update) => set({ update }))
 
-    // A tela é liberada com o mínimo (config e instâncias). Ficam para depois, em segundo plano: a lista de Java
-    // (roda "java -version" em cada runtime) e a checagem de atualização do launcher (ida ao GitHub). Antes as duas
-    // seguravam a abertura: 0,4 a 2 s de roda girando, até 10 s com internet ruim.
+    // Abertura: com a config na mão, a tela fica em "Procurando atualizações" enquanto confere, em paralelo, o
+    // launcher (Releases do GitHub, no máximo 10 s: ver updater.ts) e o modpack. Launcher novo: a tela de
+    // atualização assume, instala e reabre, e o modpack é conferido na próxima abertura. Senão, modpack novo já
+    // instalado antes: atualiza ali mesmo, antes do menu. A lista de Java ("java -version" em cada runtime) segue
+    // em segundo plano: não depende da internet e não precisa segurar a tela.
     try {
       const [appInfo, config, instances, game] = await Promise.all([
         window.mirai.invoke('app:info'),
@@ -181,28 +188,43 @@ export const useStore = create<State>((set, get) => ({
         window.mirai.invoke('instances:list'),
         window.mirai.invoke('game:state')
       ])
-      set({ appInfo, config, instances, game, ready: true })
+      set({ appInfo, config, instances, game })
     } catch (err) {
       get().notify('error', tNow('app.startFailed', { error: err instanceof Error ? err.message : String(err) }))
       return
     }
     void get().refreshJava()
-    void get().checkPackSilently()
 
-    // Launcher novo achado na abertura: a tela de atualização assume. Se o jogador já começou algo nesse meio
-    // tempo (jogo aberto, download), nada é interrompido: a versão nova fica para quando o launcher fechar.
-    try {
-      const update = await window.mirai.invoke('update:startup')
-      const found = update.phase === 'downloading' || update.phase === 'installing'
-      const s = get()
-      const busy = s.game.running || Object.values(s.tasks).some((t) => t && !t.done)
-      if (found && busy) await window.mirai.invoke('update:skip')
-      set({ update, updateBlocking: found && !busy })
-    } catch {
-      // sem atualizador (desenvolvimento) ou falha: segue normal
-    }
+    const [update] = await Promise.all([
+      window.mirai.invoke('update:startup').catch(() => null), // sem atualizador (desenvolvimento) ou falha: segue
+      get().checkPackSilently()
+    ])
+    const launcherUpdate = update !== null && (update.phase === 'downloading' || update.phase === 'installing')
+    if (update) set({ update })
+    set({ ready: true, updateBlocking: launcherUpdate })
+    if (!launcherUpdate) await updatePackAtStartup()
   }
 }))
+
+let packStartupDone = false
+
+/**
+ * Modpack da abertura: se o pack já estava instalado e o GitHub tem versão nova (ou faltam arquivos), atualiza
+ * antes de mostrar o menu. Primeira instalação fica com a tela de boas-vindas; com o jogo aberto, nada é tocado.
+ */
+async function updatePackAtStartup(): Promise<void> {
+  if (packStartupDone) return
+  packStartupDone = true
+  const s = useStore.getState()
+  const pack = s.packCheck
+  if (!s.config?.onboarded || !pack?.updateAvailable || pack.installedVersion === null || s.game.running) return
+  useStore.setState({ packStartup: true })
+  try {
+    await s.installPack() // erros viram toast; o botão Jogar tenta de novo
+  } finally {
+    useStore.setState({ packStartup: false })
+  }
+}
 
 /** Executa uma ação do main mostrando erros como toast. Devolve undefined em caso de falha. */
 export async function attempt<T>(fn: () => Promise<T>, successMessage?: string): Promise<T | undefined> {

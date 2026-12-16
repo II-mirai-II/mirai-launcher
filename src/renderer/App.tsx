@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Backdrop } from './components/Backdrop'
-import { UpdateReadyBar, UpdateScreen } from './components/UpdateScreen'
+import { PackUpdateScreen, UpdateReadyBar, UpdateScreen } from './components/UpdateScreen'
 import { Credits } from './pages/Credits'
 import { Customize } from './pages/Customize'
 import { Home } from './pages/Home'
@@ -11,7 +11,7 @@ import { Settings } from './pages/Settings'
 import { Versions } from './pages/Versions'
 import { Welcome } from './pages/Welcome'
 import { LANGUAGE_LOCALES, setActiveLanguage } from '@shared/i18n'
-import { useLanguage } from './i18n'
+import { useLanguage, useT } from './i18n'
 import { installUiSounds, setUiVolume, sfx } from './sound'
 import { useStore, type Page } from './store'
 
@@ -53,8 +53,10 @@ export function App() {
   const onboarded = useStore((s) => s.config?.onboarded ?? true)
   const volume = useStore((s) => s.config?.uiVolume)
   const language = useLanguage()
+  const t = useT()
   const init = useStore((s) => s.init)
   const updating = useStore((s) => s.updateBlocking && !s.updateSkipped && (s.update?.phase === 'downloading' || s.update?.phase === 'installing'))
+  const packUpdating = useStore((s) => s.packStartup)
 
   useEffect(() => {
     installUiSounds()
@@ -83,8 +85,9 @@ export function App() {
 
   if (!ready) {
     return (
-      <div className="flex h-full items-center justify-center text-muted">
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted">
         <span className="h-5 w-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+        {t('update.checking')}
       </div>
     )
   }
@@ -94,6 +97,8 @@ export function App() {
       <Backdrop quiet={!onboarded ? false : page !== 'home'} />
       {updating ? (
         <UpdateScreen />
+      ) : packUpdating ? (
+        <PackUpdateScreen />
       ) : !onboarded ? (
         <Welcome />
       ) : page === 'home' ? (
