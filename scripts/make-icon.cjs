@@ -1,18 +1,20 @@
-/* Gera o ícone do app (o kanji 未, de 未来 = "mirai", montado em blocos) em build/icon.png,
- * build/icon.ico e src/renderer/assets/logo.png.
+/* Gera o ícone do app e a logo do launcher: o kanji 未 (de 未来 = "mirai") em traço liso, com degradê.
+ *   build/icon.png (512) e build/icon.ico (16 a 256): o kanji sobre a placa arredondada.
+ *   src/renderer/assets/logo.png (256): só o kanji, sem placa (menu e boas-vindas).
  *   node scripts/make-icon.cjs            (grava no projeto)
  *   node scripts/make-icon.cjs --out DIR  (grava PNGs de prévia em DIR)
  * Sem dependências: rasteriza com supersampling e codifica PNG/ICO à mão.
  *
- * Tamanhos grandes usam o kanji numa grade fina (21×21) com blocos arredondados, sombra e brilho.
- * Tamanhos pequenos usam grades menores alinhadas ao pixel, para o traço ficar nítido na barra de tarefas. */
+ * Medidas numa grade de 21 células: o traço tem WEIGHT células de largura. Até 64 px (barra de tarefas,
+ * bandeja, atalhos), a largura vira um número inteiro de pixels e os traços retos caem na grade de pixels,
+ * com pontas retas, para ficarem nítidos em vez de borrados. */
 const { crc32, deflateSync } = require('node:zlib')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 // ---------- desenho do kanji ----------
 
-/** Traços do 未 no quadro [0,1]: polilinhas rasterizadas como pixel art. */
+/** Traços do 未 no quadro [0,1] (polilinhas). */
 const STROKES = [
   [[0.25, 0.3], [0.75, 0.3]], // horizontal de cima (curta)
   [[0.06, 0.5], [0.94, 0.5]], // horizontal de baixo (longa)
@@ -21,33 +23,51 @@ const STROKES = [
   [[0.5, 0.5], [0.6, 0.6], [0.72, 0.71], [0.85, 0.8], [0.97, 0.86]] // ㇏
 ]
 
-function bresenham(grid, x0, y0, x1, y1) {
-  const dx = Math.abs(x1 - x0)
-  const dy = -Math.abs(y1 - y0)
-  const sx = x0 < x1 ? 1 : -1
-  const sy = y0 < y1 ? 1 : -1
-  let err = dx + dy
-  for (;;) {
-    grid[y0][x0] = true
-    if (x0 === x1 && y0 === y1) return
-    const e2 = 2 * err
-    if (e2 >= dy) {
-      err += dy
-      x0 += sx
-    }
-    if (e2 <= dx) {
-      err += dx
-      y0 += sy
+/** Largura do traço, em células da grade de 21. */
+const WEIGHT = 2
+
+/**
+ * Geometria do kanji num quadro de `size` px, ocupando `fill` dele (com as pontas).
+ * `snap`: largura inteira e traços retos alinhados aos pixels, com pontas retas (tamanhos pequenos).
+ */
+function glyph(size, fill, snap) {
+  const span = (fill * size * 20) / (20 + WEIGHT) // do centro do primeiro traço ao do último
+  const c = size / 2
+  let w = (WEIGHT * span) / 20
+  if (snap) w = Math.max(size >= 24 ? 2 : 1, Math.round(w))
+  // Largura ímpar: o centro do traço fica no meio de um pixel; par: na divisa entre dois.
+  const cc = snap && w % 2 === 1 ? c - 0.5 : c
+  const at = (v) => {
+    const d = (v - 0.5) * span
+    return snap ? cc + Math.sign(d) * Math.round(Math.abs(d)) : c + d
+  }
+  const segments = []
+  for (const s of STROKES) {
+    for (let k = 0; k + 1 < s.length; k++) {
+      const [ax, ay, bx, by] = [at(s[k][0]), at(s[k][1]), at(s[k + 1][0]), at(s[k + 1][1])]
+      segments.push({ ax, ay, bx, by, square: snap && (ax === bx || ay === by) })
     }
   }
+  return { half: w / 2, first: c - span / 2, span, segments }
 }
 
-function kanjiGrid(n) {
-  const grid = Array.from({ length: n }, () => Array(n).fill(false))
-  const at = (v) => Math.min(n - 1, Math.max(0, Math.round(v * (n - 1))))
-  for (const s of STROKES) for (let k = 0; k + 1 < s.length; k++) bresenham(grid, at(s[k][0]), at(s[k][1]), at(s[k + 1][0]), at(s[k + 1][1]))
-  for (const row of grid) for (let i = 0; i < n; i++) row[i] = row[i] || row[n - 1 - i] // simetria exata
-  return grid
+/** Distância do ponto ao segmento AB. */
+function segment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax
+  const dy = by - ay
+  const t = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+/** O ponto cai no traço? Pontas redondas, ou retas nos traços retos alinhados aos pixels. */
+function inGlyph(G, x, y) {
+  const h = G.half
+  for (const s of G.segments) {
+    if (s.square) {
+      if (x >= Math.min(s.ax, s.bx) - h && x <= Math.max(s.ax, s.bx) + h && y >= Math.min(s.ay, s.by) - h && y <= Math.max(s.ay, s.by) + h) return true
+    } else if (segment(x, y, s.ax, s.ay, s.bx, s.by) <= h) return true
+  }
+  return false
 }
 
 // ---------- cores ----------
@@ -65,7 +85,9 @@ const TILE_BOTTOM = hex('#0b0c17')
 const TILE_EDGE = hex('#323a5c')
 const GLOW = hex('#8b7bff')
 const SHADOW = hex('#1d1650')
-const WHITE = [255, 255, 255]
+
+/** Degradê do kanji: do ciano (alto) ao roxo (baixo), com um pouco da esquerda para a direita. */
+const glyphColor = (G, x, y) => ramp(GLYPH, ((y - G.first) / G.span) * 0.85 + ((x - G.first) / G.span) * 0.15)
 
 /** Distância com sinal a um retângulo arredondado centrado na origem (meia-largura h, raio r). */
 function roundedBox(px, py, h, r) {
@@ -74,66 +96,33 @@ function roundedBox(px, py, h, r) {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
 }
 
-/** Parâmetros por tamanho: grade fina e detalhada nos grandes, alinhada ao pixel nos pequenos. */
-function layout(size) {
-  const fancy = size >= 128
-  // Pequenos: grade e tamanho de bloco inteiros, ocupando ~2/3 da placa como nos grandes.
-  const [n, cell] = fancy ? [21, (0.72 * size) / 21] : size >= 64 ? [21, 2] : size >= 48 ? [11, 3] : size >= 32 ? [11, 2] : size >= 24 ? [9, 2] : [11, 1]
-  const origin = fancy ? (size - n * cell) / 2 : Math.floor((size - n * cell) / 2)
-  const inset = fancy ? 0.047 * size : size >= 32 ? 1 : 0
-  return { fancy, n, cell, origin, inset, radius: 0.22 * size, grid: kanjiGrid(n) }
+// ---------- ícone e logo ----------
+
+/** Ícone do app: o kanji sobre a placa. Grandes (128+) ganham a borda fina e a sombra do traço. */
+function iconShader(size) {
+  const big = size >= 128
+  const G = glyph(size, 0.7, !big)
+  const inset = big ? 0.047 * size : size >= 32 ? 1 : 0
+  return (x, y) => {
+    const tileD = roundedBox(x - size / 2, y - size / 2, size / 2 - inset, 0.22 * size)
+    if (tileD > 0) return [0, 0, 0, 0]
+    let color = mix(TILE_TOP, TILE_BOTTOM, y / size)
+    const g = Math.hypot(x - size / 2, y - size * 0.52) / (size * 0.48) // brilho atrás do kanji
+    if (g < 1) color = mix(color, GLOW, 0.4 * (1 - g) * (1 - g))
+    if (inGlyph(G, x, y)) color = glyphColor(G, x, y)
+    else if (big && inGlyph(G, x, y - 0.012 * size)) color = mix(color, SHADOW, 0.9)
+    if (big && tileD > -size * 0.006) color = mix(color, TILE_EDGE, 0.9)
+    return [...color, 255]
+  }
 }
 
-/** Cor [r,g,b,a] no ponto (x,y) em pixels. */
-function shade(L, size, x, y) {
-  // Placa arredondada.
-  const half = size / 2 - L.inset
-  const tileD = roundedBox(x - size / 2, y - size / 2, half, L.radius)
-  if (tileD > 0) return [0, 0, 0, 0]
-  let color = mix(TILE_TOP, TILE_BOTTOM, y / size)
-
-  // Brilho atrás do kanji.
-  const g = Math.hypot(x - size / 2, y - size * 0.52) / (size * 0.48)
-  if (g < 1) color = mix(color, GLOW, 0.4 * (1 - g) * (1 - g))
-
-  const cellAt = (cx, cy) => {
-    const i = Math.floor((cx - L.origin) / L.cell)
-    const j = Math.floor((cy - L.origin) / L.cell)
-    return i >= 0 && j >= 0 && i < L.n && j < L.n && L.grid[j][i] ? [i, j] : null
-  }
-  const glyphColor = (i, j) => ramp(GLYPH, (j + 0.5) / L.n * 0.85 + (i + 0.5) / L.n * 0.15)
-
-  if (L.fancy) {
-    const gap = L.cell * 0.09
-    const r = L.cell * 0.24
-    const inBlock = (cx, cy) => {
-      const c = cellAt(cx, cy)
-      if (!c) return null
-      const lx = cx - (L.origin + (c[0] + 0.5) * L.cell)
-      const ly = cy - (L.origin + (c[1] + 0.5) * L.cell)
-      return roundedBox(lx, ly, L.cell / 2 - gap / 2, r) <= 0 ? { c, ly } : null
-    }
-    // Sombra (o bloco "levantado"), depois o bloco com um realce no topo.
-    if (!inBlock(x, y) && inBlock(x, y - L.cell * 0.3)) color = mix(color, SHADOW, 0.9)
-    const hit = inBlock(x, y)
-    if (hit) {
-      color = glyphColor(hit.c[0], hit.c[1])
-      const top = (hit.ly + L.cell / 2) / L.cell // 0 no topo do bloco, 1 na base
-      if (top < 0.22) color = mix(color, WHITE, 0.32)
-      else color = mix(color, [0, 0, 0], 0.1 * Math.max(0, top - 0.5))
-    }
-    // Borda clara e fina da placa.
-    if (tileD > -size * 0.006) color = mix(color, TILE_EDGE, 0.9)
-  } else {
-    const c = cellAt(x, y)
-    if (c) color = glyphColor(c[0], c[1])
-  }
-  return [...color, 255]
+/** Logo do launcher: só o kanji, em fundo transparente. */
+function logoShader(size) {
+  const G = glyph(size, 0.86, false)
+  return (x, y) => (inGlyph(G, x, y) ? [...glyphColor(G, x, y), 255] : [0, 0, 0, 0])
 }
 
-function render(size) {
-  const L = layout(size)
-  const ss = L.fancy ? 4 : 3
+function render(size, shade, ss) {
   const out = Buffer.alloc(size * size * 4)
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
@@ -143,7 +132,7 @@ function render(size) {
       let a = 0
       for (let sj = 0; sj < ss; sj++) {
         for (let si = 0; si < ss; si++) {
-          const c = shade(L, size, i + (si + 0.5) / ss, j + (sj + 0.5) / ss)
+          const c = shade(i + (si + 0.5) / ss, j + (sj + 0.5) / ss)
           r += c[0] * c[3]
           g += c[1] * c[3]
           b += c[2] * c[3]
@@ -171,8 +160,9 @@ function chunk(type, data) {
   return Buffer.concat([len, body, crc])
 }
 
-function png(size) {
-  const rgba = render(size)
+/** PNG do ícone (`kind` = 'icon') ou da logo ('logo'). */
+function png(size, kind = 'icon') {
+  const rgba = render(size, kind === 'logo' ? logoShader(size) : iconShader(size), size <= 64 ? 8 : 4)
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(size, 0)
   ihdr.writeUInt32BE(size, 4)
@@ -209,6 +199,7 @@ if (outFlag > 0) {
   const dir = process.argv[outFlag + 1]
   mkdirSync(dir, { recursive: true })
   for (const s of [16, 24, 32, 48, 64, 128, 256, 512]) writeFileSync(join(dir, `icon-${s}.png`), png(s))
+  writeFileSync(join(dir, 'logo-256.png'), png(256, 'logo'))
   console.log(`Prévias gravadas em ${dir}.`)
 } else {
   const root = join(__dirname, '..')
@@ -216,6 +207,6 @@ if (outFlag > 0) {
   mkdirSync(join(root, 'src', 'renderer', 'assets'), { recursive: true })
   writeFileSync(join(root, 'build', 'icon.png'), png(512))
   writeFileSync(join(root, 'build', 'icon.ico'), ico([16, 24, 32, 48, 64, 128, 256]))
-  writeFileSync(join(root, 'src', 'renderer', 'assets', 'logo.png'), png(256))
+  writeFileSync(join(root, 'src', 'renderer', 'assets', 'logo.png'), png(256, 'logo'))
   console.log('Ícones gerados em build/ e src/renderer/assets/.')
 }
