@@ -35,6 +35,8 @@ export interface SessionServerOptions {
   publicPort?: number
   /** Senha exigida em /mirai/register. */
   password?: string
+  /** Base do sessionserver da Mojang, para as contas de contas-mojang.txt. Os testes trocam por um falso. */
+  mojangSessionUrl?: string
   serverName?: string
   version?: string
   /** Chamado ao fim de cada requisição ("GET /textures/... -> 200"). */
@@ -49,7 +51,12 @@ interface StoredProfile {
   skinHash?: string
   capeHash?: string
   model: SkinModelName
+  /** Launcher dono do nick. Vazio nas contas confirmadas pela Mojang. */
   clientId: string
+  /** Conta original (contas-mojang.txt): skin e capa vêm da Mojang, em textures.minecraft.net. */
+  mojang?: boolean
+  skinUrl?: string
+  capeUrl?: string
   lastSeen: number
 }
 
@@ -92,6 +99,19 @@ const JOIN_TTL_MS = 5 * 60 * 1000
  */
 export const RELEASE_FILE = 'liberar-nicks.txt'
 
+/**
+ * Exceção para quem joga com a conta original (Microsoft) em outro launcher, como o Prism: o dono do servidor escreve
+ * o nick numa linha deste arquivo, na pasta de dados. Quando esse nick chega ao servidor sem ter passado pelo Mirai
+ * Launcher, o hasJoined pergunta à Mojang se a conta original com esse nome acabou de entrar. Só a Mojang confirma
+ * isso, então ninguém se passa por ele. O jogador recebe o UUID offline de sempre (o da whitelist, e como ele é
+ * diferente do UUID da conta original, o jogo dele não manda a chave de chat da Mojang). O Mirai Launcher não registra
+ * esses nicks. Linhas com # são comentário; o nick vale com as maiúsculas escritas aqui.
+ */
+export const MOJANG_FILE = 'contas-mojang.txt'
+const MOJANG_SESSION_URL = 'https://sessionserver.mojang.com'
+const MOJANG_TEXTURE_URL = /^https?:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]{16,128}$/
+const MOJANG_TIMEOUT_MS = 5000
+
 function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest()
 }
@@ -133,6 +153,11 @@ function asRecord(value: unknown): Record<string, unknown> {
     throw new HttpError(400, 'IllegalArgumentException', 'Invalid request body.')
   }
   return value as Record<string, unknown>
+}
+
+/** Como asRecord, mas para dados de fora (Mojang): o que não é objeto vira {}. */
+function looseRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
 function hostnameOf(hostHeader: string): string {
@@ -200,13 +225,10 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
 
   function profileResponse(profile: StoredProfile, baseUrl: string, signed: boolean) {
     const entries: Record<string, unknown> = {}
-    if (profile.skinHash) {
-      entries.SKIN = {
-        url: `${baseUrl}/textures/${profile.skinHash}`,
-        ...(profile.model === 'slim' ? { metadata: { model: 'slim' } } : {})
-      }
-    }
-    if (profile.capeHash) entries.CAPE = { url: `${baseUrl}/textures/${profile.capeHash}` }
+    const skinUrl = profile.skinHash ? `${baseUrl}/textures/${profile.skinHash}` : profile.skinUrl
+    if (skinUrl) entries.SKIN = { url: skinUrl, ...(profile.model === 'slim' ? { metadata: { model: 'slim' } } : {}) }
+    const capeUrl = profile.capeHash ? `${baseUrl}/textures/${profile.capeHash}` : profile.capeUrl
+    if (capeUrl) entries.CAPE = { url: capeUrl }
     const value = Buffer.from(
       JSON.stringify({
         timestamp: Date.now(),
@@ -239,6 +261,73 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     if (rest.length === lines.length) return false
     await writeFile(file, rest.join('\n'))
     return true
+  }
+
+  /** O nick como está escrito em contas-mojang.txt, ou undefined se ele não está lá. */
+  async function mojangName(lowerNick: string): Promise<string | undefined> {
+    let text: string
+    try {
+      text = await readFile(join(options.dataDir, MOJANG_FILE), 'utf8')
+    } catch {
+      return undefined
+    }
+    return text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line && !line.startsWith('#') && isValidNickname(line) && line.toLowerCase() === lowerNick)
+  }
+
+  /** Skin, modelo e capa da propriedade textures que a Mojang devolveu (só URLs de textures.minecraft.net). */
+  function mojangTextures(properties: unknown): { skinUrl?: string; capeUrl?: string; model: SkinModelName } {
+    const out: { skinUrl?: string; capeUrl?: string; model: SkinModelName } = { model: 'classic' }
+    const prop = Array.isArray(properties) ? properties.map(looseRecord).find((p) => p.name === 'textures') : undefined
+    if (typeof prop?.value !== 'string') return out
+    try {
+      const tex = looseRecord(looseRecord(JSON.parse(Buffer.from(prop.value, 'base64').toString('utf8'))).textures)
+      const skin = looseRecord(tex.SKIN)
+      const cape = looseRecord(tex.CAPE)
+      if (typeof skin.url === 'string' && MOJANG_TEXTURE_URL.test(skin.url)) {
+        out.skinUrl = skin.url
+        if (looseRecord(skin.metadata).model === 'slim') out.model = 'slim'
+      }
+      if (typeof cape.url === 'string' && MOJANG_TEXTURE_URL.test(cape.url)) out.capeUrl = cape.url
+    } catch {
+      // Sem skin: o jogo mostra a padrão.
+    }
+    return out
+  }
+
+  /**
+   * Nick de contas-mojang.txt que entrou sem o Mirai Launcher: a Mojang confirma que a conta original com esse nome
+   * fez o join deste serverId. Devolve o perfil local (UUID offline do nick), criado ou atualizado com a skin dela.
+   */
+  async function joinedViaMojang(username: string, serverId: string): Promise<StoredProfile | undefined> {
+    const name = await mojangName(username.toLowerCase())
+    if (!name || !serverId) return undefined
+    let body: Record<string, unknown>
+    try {
+      const base = options.mojangSessionUrl ?? MOJANG_SESSION_URL
+      const query = `username=${encodeURIComponent(username)}&serverId=${encodeURIComponent(serverId)}`
+      const res = await fetch(`${base}/session/minecraft/hasJoined?${query}`, { signal: AbortSignal.timeout(MOJANG_TIMEOUT_MS) })
+      if (res.status !== 200) return undefined
+      body = looseRecord(await res.json())
+    } catch {
+      return undefined
+    }
+    const lower = name.toLowerCase()
+    if (typeof body.name !== 'string' || body.name.toLowerCase() !== lower) return undefined
+
+    // O nick é da conta original: perfis de outro launcher com o mesmo nome (e os tokens deles) deixam de valer.
+    for (const p of Object.values(state.profiles)) {
+      if (p.name.toLowerCase() !== lower || p.mojang) continue
+      delete state.profiles[p.uuid]
+      for (const [token, owner] of Object.entries(state.tokens)) if (owner === p.uuid) delete state.tokens[token]
+    }
+    const uuid = offlineUuid(name)
+    const profile: StoredProfile = { uuid, name, clientId: '', mojang: true, ...mojangTextures(body.properties), lastSeen: Date.now() }
+    state.profiles[uuid] = profile
+    schedulePersist()
+    return profile
   }
 
   function pruneJoins(): void {
@@ -275,6 +364,9 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     }
     if (!isValidNickname(nickname)) {
       throw new HttpError(400, 'IllegalArgumentException', 'Nickname inválido (3-16 letras, números ou _).')
+    }
+    if (await mojangName(nickname.toLowerCase())) {
+      throw new HttpError(409, 'ForbiddenOperationException', `O nickname "${nickname}" já pertence a outro jogador.`)
     }
     if (clientId.length < 8 || clientId.length > 64) {
       throw new HttpError(400, 'IllegalArgumentException', 'clientId inválido.')
@@ -335,12 +427,18 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     sendEmpty(res, 204)
   }
 
-  function handleHasJoined(req: IncomingMessage, res: ServerResponse, url: URL): void {
+  async function handleHasJoined(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const username = url.searchParams.get('username') ?? ''
     const serverId = url.searchParams.get('serverId') ?? ''
     const record = joins.get(serverId)
     const profile = record ? state.profiles[record.uuid] : undefined
-    if (!record || !profile || profile.name.toLowerCase() !== username.toLowerCase()) {
+    if (!record) {
+      const viaMojang = await joinedViaMojang(username, serverId)
+      if (viaMojang) sendJson(res, 200, profileResponse(viaMojang, baseUrlFor(req), true))
+      else sendEmpty(res, 204)
+      return
+    }
+    if (!profile || profile.name.toLowerCase() !== username.toLowerCase()) {
       sendEmpty(res, 204)
       return
     }
@@ -381,6 +479,22 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     res.end(png)
   }
 
+  /**
+   * Perfil no formato CustomSkinAPI do mod CustomSkinLoader (raiz /csl/): quem joga sem o authlib-injector, como numa
+   * conta original no Prism, enxerga as skins dos jogadores do Mirai Launcher com esse mod. As texturas ficam em
+   * /csl/textures/<hash>. Sem skin nem capa aqui, responde 404 e o mod passa para a próxima fonte (a Mojang).
+   */
+  function handleCslProfile(res: ServerResponse, nick: string): void {
+    const lower = nick.toLowerCase()
+    const profile = Object.values(state.profiles).find((p) => p.name.toLowerCase() === lower)
+    if (!profile || (!profile.skinHash && !profile.capeHash)) throw new HttpError(404, 'NotFoundException', 'Profile not found.')
+    sendJson(res, 200, {
+      username: profile.name,
+      ...(profile.skinHash ? { skins: { [profile.model === 'slim' ? 'slim' : 'default']: profile.skinHash } } : {}),
+      ...(profile.capeHash ? { cape: profile.capeHash } : {})
+    })
+  }
+
   /** Cabeça do jogador (rosto + chapéu) em PNG 128x128, por UUID (com ou sem traços) ou nick. Usada como avatar no Discord. */
   async function handleHead(res: ServerResponse, id: string): Promise<void> {
     const key = id.replace(/\.png$/i, '')
@@ -388,7 +502,15 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
       profileByUndashed(key) ??
       state.profiles[key.toLowerCase()] ??
       Object.values(state.profiles).find((p) => p.name.toLowerCase() === key.toLowerCase())
-    const skin = profile?.skinHash ? await textures.read(profile.skinHash) : null
+    let skin = profile?.skinHash ? await textures.read(profile.skinHash) : null
+    if (!skin && profile?.skinUrl && MOJANG_TEXTURE_URL.test(profile.skinUrl)) {
+      try {
+        const remote = await fetch(profile.skinUrl, { signal: AbortSignal.timeout(MOJANG_TIMEOUT_MS) })
+        if (remote.ok) skin = Buffer.from(await remote.arrayBuffer())
+      } catch {
+        skin = null
+      }
+    }
     if (!skin) {
       res.writeHead(302, { Location: DEFAULT_HEAD_URL, 'Cache-Control': 'public, max-age=300' })
       res.end()
@@ -468,6 +590,12 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
 
     const headMatch = /^\/mirai\/head\/([^/]+)$/.exec(path)
     if (method === 'GET' && headMatch) return handleHead(res, headMatch[1])
+
+    const cslTextureMatch = /^\/csl\/textures\/([^/]+)$/.exec(path)
+    if (method === 'GET' && cslTextureMatch) return handleTexture(res, cslTextureMatch[1])
+
+    const cslProfileMatch = /^\/csl\/([A-Za-z0-9_]{1,16})\.json$/.exec(path)
+    if (method === 'GET' && cslProfileMatch) return handleCslProfile(res, cslProfileMatch[1])
 
     throw new HttpError(404, 'NotFoundException', 'Not found.')
   }

@@ -1,10 +1,11 @@
 import { createPublicKey, createVerify, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { request as httpRequest } from 'node:http'
+import { createServer, request as httpRequest, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createSessionServer, RELEASE_FILE, type SessionServer } from '../src/session-server/server'
+import { createSessionServer, MOJANG_FILE, RELEASE_FILE, type SessionServer } from '../src/session-server/server'
 import { offlineUuid, undashedUuid } from '../src/shared/uuid'
 import { makePng } from './helpers'
 
@@ -211,6 +212,111 @@ describe('regras de registro', () => {
   })
 })
 
+describe('contas originais (contas-mojang.txt): a Mojang confirma quem entra por outro launcher', () => {
+  const SKIN = 'http://textures.minecraft.net/texture/3b60a1f6d562f52aaebbf1434f1de147933a3affe0e764fa49ea057536623cd3'
+  const responses = new Map<string, { status: number; body: unknown }>()
+  const asked: string[] = []
+  let fake: Server
+  let mdir: string
+  let msrv: SessionServer
+  let mroot: string
+
+  const texturesValue = (skin: string, slim: boolean) =>
+    Buffer.from(JSON.stringify({ textures: { SKIN: { url: skin, ...(slim ? { metadata: { model: 'slim' } } : {}) } } })).toString('base64')
+  const mojang = (name: string, skin = SKIN, slim = false) => ({
+    status: 200,
+    body: { id: 'f'.repeat(32), name, properties: [{ name: 'textures', value: texturesValue(skin, slim), signature: 'assinatura-da-mojang' }] }
+  })
+  const hasJoined = (username: string, serverId: string) =>
+    fetch(`${mroot}/sessionserver/session/minecraft/hasJoined?username=${username}&serverId=${serverId}`)
+  type Profile = { id: string; name: string; properties: { name: string; value: string; signature: string }[] }
+  const texturesOf = (p: Profile) =>
+    JSON.parse(Buffer.from(p.properties[0].value, 'base64').toString('utf8')) as {
+      profileId: string
+      textures: { SKIN?: { url: string; metadata?: { model: string } }; CAPE?: unknown }
+    }
+
+  beforeAll(async () => {
+    fake = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://mojang')
+      asked.push(url.searchParams.get('username') ?? '')
+      const answer = url.pathname === '/session/minecraft/hasJoined' ? responses.get(url.searchParams.get('serverId') ?? '') : undefined
+      if (!answer) {
+        res.writeHead(204)
+        res.end()
+        return
+      }
+      res.writeHead(answer.status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(answer.body))
+    })
+    await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
+    mdir = await mkdtemp(join(tmpdir(), 'mirai-session-mojang-'))
+    await writeFile(join(mdir, MOJANG_FILE), '# contas originais\nOriginalMC\n')
+    msrv = createSessionServer({
+      dataDir: mdir,
+      port: 0,
+      publicHost: '192.168.1.50',
+      publicPort: 25585,
+      mojangSessionUrl: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`
+    })
+    mroot = `http://127.0.0.1:${(await msrv.start()).port}`
+  }, 60_000)
+
+  afterAll(async () => {
+    await msrv.stop()
+    await new Promise<void>((resolve) => fake.close(() => resolve()))
+    await rm(mdir, { recursive: true, force: true })
+  })
+
+  it('confirmado pela Mojang: entra com o UUID offline do nick (o da whitelist) e a skin original, assinada por nós', async () => {
+    responses.set('srv-m1', mojang('originalmc', SKIN, true))
+    const res = await hasJoined('OriginalMC', 'srv-m1')
+    expect(res.status).toBe(200)
+    const profile = (await res.json()) as Profile
+    expect(profile.id).toBe(undashedUuid(offlineUuid('OriginalMC')))
+    expect(profile.name).toBe('OriginalMC')
+    const prop = profile.properties[0]
+    expect(verifySignature(msrv.publicKeyPem, prop.value, prop.signature)).toBe(true)
+    const tex = texturesOf(profile)
+    expect(tex.profileId).toBe(profile.id)
+    expect(tex.textures.SKIN).toEqual({ url: SKIN, metadata: { model: 'slim' } })
+    expect(tex.textures.CAPE).toBeUndefined()
+  })
+
+  it('sem a confirmação da Mojang, não entra', async () => {
+    expect((await hasJoined('OriginalMC', 'srv-nada')).status).toBe(204)
+  })
+
+  it('nick fora da lista nem consulta a Mojang', async () => {
+    asked.length = 0
+    responses.set('srv-m2', mojang('Outro'))
+    expect((await hasJoined('Outro', 'srv-m2')).status).toBe(204)
+    expect(asked).toEqual([])
+  })
+
+  it('recusa resposta da Mojang com outro nome, e ignora skin fora de textures.minecraft.net', async () => {
+    responses.set('srv-m3', mojang('Fulano'))
+    expect((await hasJoined('OriginalMC', 'srv-m3')).status).toBe(204)
+    responses.set('srv-m4', mojang('OriginalMC', 'http://exemplo.com/texture/abc'))
+    const res = await hasJoined('OriginalMC', 'srv-m4')
+    expect(res.status).toBe(200)
+    expect(texturesOf((await res.json()) as Profile).textures.SKIN).toBeUndefined()
+  })
+
+  it('a conta original não aparece no /csl/ (o CustomSkinLoader dela busca a skin na Mojang)', async () => {
+    expect((await fetch(`${mroot}/csl/OriginalMC.json`)).status).toBe(404)
+  })
+
+  it('o Mirai Launcher não registra o nick de uma conta original', async () => {
+    const res = await fetch(`${mroot}/mirai/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'originalmc', clientId: 'client-intruso-9' })
+    })
+    expect(res.status).toBe(409)
+  })
+})
+
 describe('capa', () => {
   const cape = makePng(64, 32, [20, 120, 200, 255])
 
@@ -237,6 +343,25 @@ describe('capa', () => {
     expect((await textures('Iris')).CAPE).toBeDefined()
     expect((await register('Iris', 'client-iris-0001')).status).toBe(200)
     expect((await textures('Iris')).CAPE).toBeUndefined()
+  })
+
+  it('perfil e texturas no formato CustomSkinAPI (/csl/), para o mod CustomSkinLoader', async () => {
+    const skin = makePng(64, 64)
+    const cape = makePng(64, 32)
+    await register('Lia', 'client-lia-00001', { skinPngBase64: skin.toString('base64'), capePngBase64: cape.toString('base64'), model: 'slim' })
+    const res = await fetch(`${root}/csl/lia.json`)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { username: string; skins: Record<string, string>; cape: string }
+    expect(body.username).toBe('Lia')
+    expect(Object.keys(body.skins)).toEqual(['slim'])
+    const png = await fetch(`${root}/csl/textures/${body.skins.slim}`)
+    expect(Buffer.from(await png.arrayBuffer()).equals(skin)).toBe(true)
+    expect(Buffer.from(await (await fetch(`${root}/csl/textures/${body.cape}`)).arrayBuffer()).equals(cape)).toBe(true)
+
+    await register('Theo', 'client-theo-0001', { skinPngBase64: skin.toString('base64') })
+    expect(((await (await fetch(`${root}/csl/Theo.json`)).json()) as { skins: Record<string, string> }).skins.default).toBeTruthy()
+    // Sem perfil (ou sem skin nem capa): 404, e o mod passa para a próxima fonte.
+    expect((await fetch(`${root}/csl/Ninguem.json`)).status).toBe(404)
   })
 
   it('recusa capa com tamanho errado ou que não é PNG', async () => {

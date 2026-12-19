@@ -407,6 +407,10 @@ Quem mudar de skin, capa ou nickname só precisa salvar e abrir o jogo de novo: 
 
 - O servidor de sessão usa **HTTP sem criptografia**. A senha da sessão trafega em texto puro. Para internet aberta, o ideal é colocar um proxy HTTPS na frente (o suporte a isso no launcher não está implementado).
 - O nick pertence à primeira instalação do launcher que o registrou (o `clientId` dela funciona como senha do nick), para sempre e sem diferença entre maiúsculas e minúsculas. Não existe login só pelo nick (`/authserver/authenticate` não existe). Para passar um nick a outra instalação (PC novo, launcher reinstalado), escreva o nick numa linha de `liberar-nicks.txt` dentro da pasta `--data`; o próximo registro desse nick o assume, o token antigo deixa de valer e a linha sai do arquivo.
+- **Exceção para contas originais:** quem tem Minecraft original (conta Microsoft) e joga por outro launcher, como o Prism, entra se o dono do servidor escrever o nick numa linha de `contas-mojang.txt`, na pasta `--data`. Quando esse nick entra sem ter passado pelo launcher, o servidor de sessão pergunta à Mojang (`hasJoined`) se a conta original com esse nome acabou de entrar. Detalhes:
+  - o jogador recebe o UUID offline do nick, o mesmo da whitelist, e o launcher não registra esses nicks;
+  - a skin original dele aparece para os outros;
+  - para ver as skins dos jogadores do launcher, ele usa o mod CustomSkinLoader com uma fonte `CustomSkinAPI` de raiz `http://<host>:25585/csl/`.
 - Banir pelo nick no Minecraft não segura ninguém: com outro nick a pessoa tem outro UUID. Com Tailscale, o banimento de verdade é remover o compartilhamento da máquina para a conta dela.
 - Compartilhe a senha apenas com a equipe e restrinja as portas por firewall/IP se possível.
 
