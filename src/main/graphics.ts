@@ -241,16 +241,12 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
           const fromTxt = join(shaderDir, `${plan.from}.txt`)
           const toTxt = join(shaderDir, `${plan.to}.txt`)
           if ((await readText(toTxt)) === null && (await readText(fromTxt)) !== null) await copyFile(fromTxt, toTxt)
-          const enabled: Record<string, string> = plan.setEnabled === undefined ? {} : { enableShaders: String(plan.setEnabled) }
-          await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: plan.to, ...enabled }), 'utf8')
+          await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: plan.to }), 'utf8')
           // record.shaderPack continua sendo o que o launcher aplicou: o shader do jogador não pode entrar ali.
           record = { ...(record ?? baseRecord(choice, preset, iris)), choice, tier: preset, customized: true }
           recordChanged = true
           log(t('log.shaderMigrated', { shader: plan.to }))
         } else {
-          if (plan.setEnabled !== undefined && iris && plan.setEnabled !== iris.enabled) {
-            await writeFile(irisPath, setProperties(irisText ?? '', { enableShaders: String(plan.setEnabled) }), 'utf8')
-          }
           if (record && (record.customized !== plan.customized || record.choice !== choice)) {
             record = { ...record, choice, tier: record.choice === choice ? record.tier : preset, customized: plan.customized }
             recordChanged = true

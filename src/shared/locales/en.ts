@@ -424,7 +424,7 @@ export const en: Messages = {
   'settings.hybrid': 'Laptop with two GPUs: the game runs on the dedicated card.',
   'settings.quality': 'Quality',
   'settings.auto': 'Automatic',
-  'settings.graphicsNote': 'The choice applies the next time the game opens. What you change in game (shader or video) stays your way; changing the level here resets the video options to the preset, but a shader you picked is only turned on or off. To go back to the pack shader, use "Restore recommended".',
+  'settings.graphicsNote': 'The choice applies the next time the game opens. What you change in game (shader or video) stays your way; changing the level here resets the video options to the preset, but leaves a shader you picked alone. To go back to the pack shader, use "Restore recommended".',
   'settings.customized': 'In use: {shader}, the way you left it in game.',
   'settings.inUse': 'In use: {what} ({preset}).',
   'settings.restoreNext': 'Returns to the recommended setting next time the game opens.',

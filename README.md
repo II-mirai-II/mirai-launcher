@@ -54,7 +54,7 @@ Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader
 - **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e *Configurações* tem o botão para medir de novo.
 - **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Monitor de 120 Hz ou mais ganha um pouco de folga para FPS alto.
 - **Limites:** a VRAM e a RAM limitam o nível. O processador limita a distância de renderização e as entidades, e o shader fica no máximo um nível acima do nível do processador. Notebook também ganha um pouco de folga, porque esquenta e baixa o clock em sessões longas.
-- **Mudanças do jogador:** o launcher grava o que aplicou em `instância/.mirai-graphics.json`. Uma opção que o jogador mudou no jogo fica com ele; as outras seguem o nível. *Restaurar recomendado* volta tudo ao nível.
+- **Mudanças do jogador:** o launcher grava o que aplicou em `instância/.mirai-graphics.json`. Uma opção que o jogador mudou no jogo fica com ele; as outras seguem o nível. Fixar outro nível reaplica o shader do pack e as opções de vídeo, mas não troca, liga nem desliga um shader que o jogador escolheu. *Restaurar recomendado* volta tudo ao nível.
 - Em *Configurações › Gráficos* aparecem a análise deste PC, o nível escolhido e um seletor para fixar outro nível.
 
 ## Teclas

@@ -422,7 +422,7 @@ export const pt = {
   'settings.hybrid': 'Notebook com dois vídeos: o jogo é aberto na placa dedicada.',
   'settings.quality': 'Qualidade',
   'settings.auto': 'Automático',
-  'settings.graphicsNote': 'A escolha vale na próxima vez que o jogo abrir. O que você mudar dentro do jogo (shader ou vídeo) continua do seu jeito; trocar o nível aqui volta as opções de vídeo ao preset, mas um shader que você escolheu só é ligado ou desligado. Para voltar ao shader do pack, use "Restaurar recomendado".',
+  'settings.graphicsNote': 'A escolha vale na próxima vez que o jogo abrir. O que você mudar dentro do jogo (shader ou vídeo) continua do seu jeito; trocar o nível aqui volta as opções de vídeo ao preset, mas não mexe em um shader que você escolheu. Para voltar ao shader do pack, use "Restaurar recomendado".',
   'settings.customized': 'Em uso: {shader}, do jeito que você deixou no jogo.',
   'settings.inUse': 'Em uso: {what} ({preset}).',
   'settings.restoreNext': 'Volta ao recomendado na próxima abertura.',
