@@ -5,7 +5,7 @@ import type { GalleryPage, GalleryQuery, HistoryItem, SkinInfo, TextureKind, Tex
 import { USER_AGENT } from './download'
 import { currentTexturePng, pickTexturePng, saveTexture, textureHistory, validateTexture } from './skin'
 import { detectSkinModel } from './skin-model'
-import { isValidId, itemPageUrl, listUrl, parseListing, SKINMC, textureUrl } from './skinmc'
+import { isChallenge, isValidId, itemPageUrl, listUrl, parseListing, SKINMC, textureUrl } from './skinmc'
 import { t } from './i18n'
 
 /**
@@ -84,6 +84,7 @@ export async function listGallery(q: GalleryQuery): Promise<GalleryPage> {
   let html: string
   try {
     const res = await fetch(url, { headers: { 'User-Agent': ua(), Accept: 'text/html' }, signal: AbortSignal.timeout(20_000) })
+    if (isChallenge(res)) throw new GalleryError(t('err.skinmcBlocked'))
     if (!res.ok) throw new GalleryError(t('err.skinmcHttp', { status: res.status }))
     html = await res.text()
   } catch (err) {
@@ -92,10 +93,8 @@ export async function listGallery(q: GalleryQuery): Promise<GalleryPage> {
   }
 
   const page = parseListing(q.kind, html)
-  // Página do primeiro resultado sem nenhum card: sem resultado na busca, ou o site mudou o formato.
-  if (page.items.length === 0 && !q.search?.trim() && (q.page ?? 1) === 1) {
-    throw new GalleryError(t('err.skinmcChanged'))
-  }
+  // Tema sem nenhum card: o site mudou o formato. Na busca do jogador, é só falta de resultado.
+  if (page.items.length === 0 && q.theme && (q.page ?? 1) === 1) throw new GalleryError(t('err.skinmcChanged'))
   if (listCache.size > 60) listCache.clear()
   listCache.set(url, { at: Date.now(), page })
   return page
@@ -132,6 +131,7 @@ export async function fetchTexture(kind: TextureKind, id: string, title?: string
     throw new GalleryError(t('err.skinmcDownload'))
   }
   if (!res.url.startsWith(`${SKINMC}/`)) throw new GalleryError(t('err.skinmcRedirect'))
+  if (isChallenge(res)) throw new GalleryError(t('err.skinmcBlocked'))
   if (res.status === 403) throw new GalleryError(t(kind === 'skin' ? 'err.skinmcNoDownloadSkin' : 'err.skinmcNoDownloadCape'))
   if (res.status === 404) throw new GalleryError(t(kind === 'skin' ? 'err.skinmcMissingSkin' : 'err.skinmcMissingCape'))
   if (!res.ok) throw new GalleryError(t('err.skinmcHttpDownload', { status: res.status }))

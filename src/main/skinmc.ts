@@ -4,10 +4,12 @@ import { t } from './i18n'
 /**
  * Leitura das páginas públicas do SkinMC (https://skinmc.net), fonte da galeria de skins e capas.
  *
- * Não há API documentada: a lista vem do HTML das páginas, procurando só o que é estável (o link de cada item e
+ * Não há API documentada: a lista vem do HTML da busca, procurando só o que é estável (o link de cada item e
  * o `alt` da miniatura), sem depender de classes CSS. Skins com título são as "criações" da comunidade.
- *   skins: /skins/creations?downloadable=1&sort=<s>&page=N   busca: /s?search=<q>&tab=skin_creations&page=N
- *   capas: /capes/custom?sort=<s>&page=N                       busca: /s?search=<q>&tab=capes&page=N
+ *   skins: /s?search=<q>&tab=skin_creations&page=N   capas: /s?search=<q>&tab=capes&page=N
+ *
+ * As listas por ordem (/skins/creations e /capes/custom) exigem a verificação de navegador da Cloudflare desde
+ * dezembro de 2026. O launcher não tenta passar por ela: usa só o que o site deixa aberto.
  */
 export const SKINMC = 'https://skinmc.net'
 
@@ -16,29 +18,15 @@ const ITEM_LINK: Record<TextureKind, RegExp> = {
   cape: /href="https:\/\/skinmc\.net\/cape\/(\d{1,12})"/g
 }
 
-const SORTS: Record<TextureKind, readonly string[]> = {
-  skin: ['trending', 'best', 'newest', 'favorites'],
-  cape: ['trending', 'downloads', 'newest']
-}
-
 export function listUrl(q: GalleryQuery): string {
   const page = Math.max(1, Math.floor(q.page ?? 1))
-  const search = q.search?.trim()
-  const params = new URLSearchParams()
-  let path: string
-  if (search) {
-    path = '/s'
-    params.set('search', search.slice(0, 80))
-    params.set('tab', q.kind === 'skin' ? 'skin_creations' : 'capes')
-  } else {
-    path = q.kind === 'skin' ? '/skins/creations' : '/capes/custom'
-    if (q.kind === 'skin') params.set('downloadable', '1')
-    const sort = SORTS[q.kind].includes(q.sort ?? '') ? q.sort! : 'trending'
-    params.set('sort', sort)
-  }
+  const params = new URLSearchParams({ search: q.search.trim().slice(0, 80), tab: q.kind === 'skin' ? 'skin_creations' : 'capes' })
   if (page > 1) params.set('page', String(page))
-  return `${SKINMC}${path}?${params}`
+  return `${SKINMC}/s?${params}`
 }
+
+/** A Cloudflare respondeu com a verificação de navegador ("Just a moment...") no lugar da página. */
+export const isChallenge = (res: Response): boolean => res.headers.get('cf-mitigated') === 'challenge'
 
 export function itemPageUrl(kind: TextureKind, id: string): string {
   return kind === 'skin' ? `${SKINMC}/skins/creations/${id}` : `${SKINMC}/cape/${id}`
@@ -67,7 +55,7 @@ const decode = (s: string): string =>
     return ENTITIES[e.toLowerCase()] ?? m
   })
 
-/** Itens de uma página de lista ou de busca, na ordem em que aparecem, e se há próxima página. */
+/** Itens de uma página de busca, na ordem em que aparecem, e se há próxima página. */
 export function parseListing(kind: TextureKind, html: string): { items: GalleryItem[]; hasMore: boolean } {
   const items: GalleryItem[] = []
   const seen = new Set<string>()

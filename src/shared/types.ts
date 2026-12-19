@@ -283,12 +283,12 @@ export interface DedicatedResult {
 /** Skin ou capa: as duas passam pelos mesmos caminhos (galeria, prévia, histórico). */
 export type TextureKind = 'skin' | 'cape'
 
-/** Página da galeria do SkinMC: lista em uma ordem, ou busca por título (search). */
+/** Página da galeria do SkinMC: sempre uma busca, digitada pelo jogador ou de um tema pronto (@shared/gallery). */
 export interface GalleryQuery {
   kind: TextureKind
-  /** skin: trending | best | newest | favorites; capa: trending | downloads | newest. */
-  sort?: string
-  search?: string
+  search: string
+  /** A busca veio de um tema, que sempre tem resultado: lista vazia quer dizer que o site mudou. */
+  theme?: boolean
   page?: number
 }
 

@@ -1,22 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { GALLERY_THEMES } from '@shared/gallery'
 import type { GalleryItem, TextureKind } from '@shared/types'
-import type { MessageKey } from '@shared/i18n'
 import { useT } from '../i18n'
 import { Button, Card, TextInput } from './ui'
-
-const SORTS: Record<TextureKind, { id: string; label: MessageKey }[]> = {
-  skin: [
-    { id: 'trending', label: 'gallery.sort.trending' },
-    { id: 'best', label: 'gallery.sort.best' },
-    { id: 'newest', label: 'gallery.sort.newest' },
-    { id: 'favorites', label: 'gallery.sort.favorites' }
-  ],
-  cape: [
-    { id: 'trending', label: 'gallery.sort.trending' },
-    { id: 'downloads', label: 'gallery.sort.downloads' },
-    { id: 'newest', label: 'gallery.sort.newest' }
-  ]
-}
 
 const BY_KIND = {
   skin: { subtitle: 'gallery.subtitle.skin', search: 'gallery.search.skin', none: 'gallery.none.skin' },
@@ -56,9 +42,9 @@ function Thumb({ src }: { src: string }) {
   )
 }
 
-/** Galeria do SkinMC: lista por ordem ou busca por título, com "Carregar mais". */
+/** Galeria do SkinMC: temas prontos ou busca por título, com "Carregar mais". */
 export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Props) {
-  const [sort, setSort] = useState('trending')
+  const [theme, setTheme] = useState(GALLERY_THEMES[kind][0].search)
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
   const [items, setItems] = useState<GalleryItem[]>([])
@@ -75,7 +61,7 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
     setLoading(true)
     setError(null)
     try {
-      const res = await window.mirai.invoke('gallery:list', { kind, sort, search: search || undefined, page: nextPage })
+      const res = await window.mirai.invoke('gallery:list', { kind, search: search || theme, theme: !search, page: nextPage })
       if (id !== request.current) return
       setItems((prev) => {
         const base = nextPage === 1 ? [] : prev
@@ -95,11 +81,11 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
     setItems([])
     void load(1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, sort, search])
+  }, [kind, theme, search])
 
   const changeKind = (next: TextureKind): void => {
     if (next === kind) return
-    setSort('trending')
+    setTheme(GALLERY_THEMES[next][0].search)
     onKindChange(next)
   }
 
@@ -158,12 +144,12 @@ export function Gallery({ kind, onKindChange, onPick, onClose, selectedId }: Pro
         </form>
         {!search && (
           <div className="flex basis-full flex-wrap gap-1">
-            {SORTS[kind].map((s) => (
+            {GALLERY_THEMES[kind].map((s) => (
               <button
-                key={s.id}
+                key={s.search}
                 type="button"
-                onClick={() => setSort(s.id)}
-                className={`rounded-full border px-3 py-1 text-xs transition-colors ${sort === s.id ? 'border-accent bg-accent/12 text-ink' : 'border-line text-muted hover:text-ink'}`}
+                onClick={() => setTheme(s.search)}
+                className={`rounded-full border px-3 py-1 text-xs transition-colors ${theme === s.search ? 'border-accent bg-accent/12 text-ink' : 'border-line text-muted hover:text-ink'}`}
               >
                 {t(s.label)}
               </button>
