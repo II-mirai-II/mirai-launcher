@@ -471,6 +471,12 @@ export function playerShaderOptions(applied: Record<string, string>, txt: Record
   return out
 }
 
+/**
+ * O shader do registro foi aplicado pelo launcher? Launchers até a 2.5.0 também gravavam ali o shader do jogador
+ * (com a chave vazia ou a de outro shader) e, na abertura seguinte, o trocavam pelo do pack.
+ */
+export const appliedByLauncher = (record: GraphicsRecord): boolean => record.shaderPack !== '' && record.policyKey.startsWith(`${record.shaderPack}|`)
+
 /** O jogador mudou algo nos shaders depois da última aplicação? */
 export function userChangedShaders(record: GraphicsRecord, iris: IrisState, txt: Record<string, string> | null): boolean {
   if (iris.shaderPack !== record.shaderPack || iris.enabled !== record.enabled) return true
@@ -486,8 +492,14 @@ export type ShaderPlan =
       /** O jogador ligou ou desligou os shaders: fica como ele deixou (null = segue o preset). */
       keepEnabled: boolean | null
     }
-  | { action: 'keep'; reason: Reason; customized: boolean }
-  | { action: 'migrate'; from: string; to: string }
+  | {
+      action: 'keep'
+      reason: Reason
+      customized: boolean
+      /** O nível mudou no launcher e o shader é do jogador: só liga ou desliga, conforme o nível novo. */
+      setEnabled?: boolean
+    }
+  | { action: 'migrate'; from: string; to: string; setEnabled?: boolean }
 
 export interface ShaderPlanInput {
   choice: GraphicsChoice
@@ -498,46 +510,58 @@ export interface ShaderPlanInput {
   iris: IrisState | null
   /** Opções atuais do .txt do shader da última aplicação (null = arquivo não existe). */
   txt: Record<string, string> | null
-  /** Arquivos presentes em shaderpacks/. */
+  /** Shaders presentes em shaderpacks/ (zips e pastas, como o Iris lista). */
   available: string[]
 }
 
 /**
  * Decide o que fazer com o shader. O preset novo vale quando o nível ou o pack mudam, mas cada opção que o
- * jogador mudou no jogo continua como ele deixou. Escolher outro nível no launcher ou "Restaurar recomendado"
- * aplicam o preset inteiro.
+ * jogador mudou no jogo continua como ele deixou. Escolher outro nível no launcher aplica o preset inteiro.
+ *
+ * Um shader que o jogador escolheu nunca é trocado pelo do pack: outro nível só o liga ou desliga. Para voltar ao
+ * do pack, "Restaurar recomendado" (ou escolher o Complementary no jogo).
  */
 export function planShaders(input: ShaderPlanInput): ShaderPlan {
   const { choice, preset, policy, record, iris, txt, available } = input
   const full = (key: MessageKey, extra?: Partial<Reason>): ShaderPlan => ({ action: 'apply', reason: { key, ...extra }, keep: {}, keepEnabled: null })
-  const gone = Boolean(iris?.shaderPack) && !available.includes(iris!.shaderPack)
+  const current = iris?.shaderPack ?? ''
+  const gone = current !== '' && !available.includes(current)
+  /** Shader do jogador: nem o que o launcher aplicou, nem o do preset. */
+  const ours = record !== null && appliedByLauncher(record) && current === record.shaderPack
+  const isPolicy = packBaseName(current) === packBaseName(policy.shader)
+  const choiceChanged = record !== null && record.choice !== choice
+  const setEnabled = choiceChanged ? { setEnabled: policy.enabled } : {}
   // O shader escolhido sumiu porque o pack atualizou a versão: segue para a versão nova do mesmo shader.
   const migration = (): ShaderPlan | null => {
     if (!gone) return null
-    const base = packBaseName(iris!.shaderPack)
-    const to = available.find((f) => packBaseName(f) === base)
-    return to ? { action: 'migrate', from: iris!.shaderPack, to } : null
+    const base = packBaseName(current)
+    const to = base ? available.find((f) => packBaseName(f) === base) : undefined
+    return to ? { action: 'migrate', from: current, to, ...setEnabled } : null
   }
 
   if (!record) {
-    if (!iris) return full('shaderWhy.first')
-    if (choice === 'auto' && iris.shaderPack !== '') {
-      // Shader que o pack tirou (o MakeUp, por exemplo) e sem versão nova: aplica o do preset.
-      if (gone) return migration() ?? full('shaderWhy.shaderGone')
-      return { action: 'keep', reason: { key: 'shaderWhy.playerHad' }, customized: true }
-    }
-    return full('shaderWhy.first')
+    if (!iris || current === '') return full('shaderWhy.first')
+    // Shader que o pack tirou (o MakeUp, por exemplo) e sem versão nova: aplica o do preset.
+    if (gone) return migration() ?? full('shaderWhy.shaderGone')
+    if (isPolicy && choice !== 'auto') return full('shaderWhy.first')
+    return { action: 'keep', reason: { key: 'shaderWhy.playerHad' }, customized: true }
   }
   if (record.force) return full('shaderWhy.restore')
-  if (record.choice !== choice) return full('shaderWhy.choiceChanged')
+  if (current !== '' && !ours && !isPolicy) {
+    // O jogador escolheu outro shader no jogo: é dele (e segue a versão nova, se o arquivo foi atualizado).
+    if (gone) return migration() ?? full('shaderWhy.shaderGone')
+    return { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true, ...setEnabled }
+  }
+  if (choiceChanged) return full('shaderWhy.choiceChanged')
   if (!iris) return full('shaderWhy.irisMissing')
-  const ours = iris.shaderPack === record.shaderPack
-  // Shader que o jogador escolheu no jogo e o pack atualizou ou tirou.
-  if (gone && !ours) return migration() ?? full('shaderWhy.shaderGone')
+  if (!appliedByLauncher(record)) {
+    // Registro sem aplicação do launcher: nenhum shader escolhido recebe o preset; o do pack, com os ajustes do jogador.
+    return current === '' ? full('shaderWhy.first') : { action: 'apply', reason: { key: 'shaderWhy.packChanged' }, keep: { ...txt }, keepEnabled: null }
+  }
   // Shader do launcher que saiu do pack sem versão nova (o MakeUp, por exemplo): aplica o preset inteiro.
   if (gone && packBaseName(record.shaderPack) !== packBaseName(policy.shader)) return full('shaderWhy.shaderGone')
-  // O jogador escolheu outro shader no jogo: é dele.
-  if (!ours) return { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true }
+  // Sem shader nenhum, ou outra versão do shader do pack: foi o jogador.
+  if (!ours) return migration() ?? { action: 'keep', reason: { key: 'shaderWhy.customized' }, customized: true }
 
   const keep = playerShaderOptions(record.options, txt)
   const keepEnabled = iris.enabled !== record.enabled ? iris.enabled : null

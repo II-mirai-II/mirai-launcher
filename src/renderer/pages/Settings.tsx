@@ -163,7 +163,7 @@ function GraphicsCard() {
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
               <span>
                 {applied.customized
-                  ? t('settings.customized')
+                  ? t('settings.customized', { shader: applied.shader })
                   : t('settings.inUse', {
                       what: applied.enabled ? t('settings.shaderProfile', { shader: applied.shader, profile: applied.profile }) : t('settings.shadersOff'),
                       preset: isGraphicsPreset(applied.preset) ? label(applied.preset) : applied.preset

@@ -21,7 +21,7 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | **Instala tudo** | Java (Eclipse Temurin, na pasta do launcher; o Java do sistema não é alterado), Minecraft, NeoForge e o modpack, conferindo o SHA-1 de cada arquivo. |
 | **Atualiza ao abrir** | Antes do menu, confere ao mesmo tempo se há launcher novo e modpack novo e instala os dois à vista, reabrindo sozinho. O **Jogar** confere o modpack de novo antes de abrir o jogo. Detalhes em [Atualização automática](#atualização-automática). |
 | **Nick, skin e capa** | Galeria do [SkinMC](https://skinmc.net) dentro do launcher, arquivo próprio (arrastar o PNG) e as 12 últimas usadas, com prévia 3D. O servidor de sessão do launcher leva skin e capa a todos os jogadores. |
-| **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis do Complementary Reimagined. O que o jogador muda no jogo continua dele. Veja [Gráficos](#gráficos). |
+| **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis do Complementary Reimagined. O que o jogador muda no jogo continua dele, inclusive outro shader. Veja [Gráficos](#gráficos). |
 | **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
 | **Memória automática** | RAM do jogo pela memória do PC: 4 GB → 3 GB, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*. |
 | **Jogar** | Abre o jogo já entrando no servidor do grupo (dá para desligar na tela *Jogar*). Enquanto o jogo está aberto, o launcher fica na bandeja do Windows (opcional). |

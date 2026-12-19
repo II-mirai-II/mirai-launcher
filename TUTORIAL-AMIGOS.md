@@ -83,16 +83,15 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 
   | Dia | Online |
   |---|---|
-  | Segunda a sexta | 16:00 até 03:00 da madrugada |
-  | Sábado e domingo | 14:00 até 03:00 da madrugada |
+  | Todos os dias | 09:00 até 03:30 da madrugada |
 
   Ele avisa no chat 5 minutos antes de fechar.
 - **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). Cada tipo de item conta uma vez só no sorteio: carregar 20 pilhas de pedregulho não protege o seu diamante. O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou. **Nunca entram no sorteio:** mochilas, caixas de shulker, qualquer item com outros itens dentro, netherite (detritos ancestrais, lingote e equipamentos), élitro, maça, XP Tome, Pedra de Teletransporte, aeronaves, foguetes e alguns itens raros (estrela do Nether, sinalizador, totem, maçã dourada encantada...).
-- **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar os chefes do mundo normal (Wroughtnaut, Frostmaw, os golens dos templos...). Para o End, os do Nether e os chefes mais difíceis. Aperte **P** para ver a lista e o seu progresso.
+- **O Nether e o End começam trancados.** Para abrir o portal do Nether é preciso derrotar cinco chefes do mundo normal (Guardião-Mestre, Frostmaw, Sirok, Colosso do Musgo e Cobóleto Gladiador). Para o End, os sete mais fortes do jogo. Aperte **P** para ver a lista e o seu progresso.
 - Para a noite passar, basta **metade** dos jogadores online dormir.
 - O launcher se atualiza sozinho: quando sai versão nova, ele mostra **Atualizando o launcher** ao abrir, fecha e aparece a janelinha de progresso da instalação. No fim, o launcher abre de novo sozinho, já atualizado: não precisa clicar em nada. Se o Windows pedir permissão de administrador, clique em **Sim**. Se a versão nova sair com o launcher aberto, aparece um aviso no canto com **Atualizar agora** (ou ela entra na próxima vez que você abrir).
 - O modpack também se atualiza sozinho: ao abrir o launcher e sempre que você clica em **Jogar**, ele confere se o servidor mudou de versão e atualiza antes de abrir o jogo. Se o servidor avisar no chat que vai reiniciar para atualizar, feche o jogo depois do reinício e clique em **Jogar** de novo.
-- **Gráficos:** o launcher olha a placa de vídeo, o processador, a RAM e o monitor e escolhe sozinho um de seis níveis (do Ultra ao Mínimo) para o shader e o vídeo. Está travando? Em **Configurações → Gráficos e shaders**, escolha um nível abaixo; vale na próxima vez que o jogo abrir. O que você mudar dentro do jogo continua do seu jeito.
+- **Gráficos:** o launcher olha a placa de vídeo, o processador, a RAM e o monitor e escolhe sozinho um de seis níveis (do Ultra ao Mínimo) para o shader e o vídeo. Está travando? Em **Configurações → Gráficos e shaders**, escolha um nível abaixo; vale na próxima vez que o jogo abrir. O que você mudar dentro do jogo continua do seu jeito. Quer outro shader? Ponha o arquivo `.zip` (ou a pasta) em `shaderpacks` e escolha em **Opções → Vídeo → Shader Packs**: o launcher não troca mais. Para voltar ao do pack, use **Restaurar recomendado**.
 - Com o jogo aberto, o launcher some da barra de tarefas e fica no ícone ao lado do relógio do Windows. Ele volta sozinho quando o jogo fecha. Dá para desligar isso em **Configurações**.
 - **Desinstalar apaga tudo** que o launcher baixou e guardou: modpack, Java, skins, configurações e mundos de um jogador só. O mundo do servidor não é afetado.
 

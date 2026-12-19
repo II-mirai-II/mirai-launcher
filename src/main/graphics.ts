@@ -1,6 +1,7 @@
-import { copyFile, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  appliedByLauncher,
   applyResourcePacks,
   classifyHardware,
   GRAPHICS_PRESETS,
@@ -192,8 +193,9 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         const irisText = await readText(irisPath)
         const iris = irisState(irisText)
         const shaderDir = join(instanceDir, 'shaderpacks')
-        const available = (await readdir(shaderDir).catch(() => [] as string[])).filter((f) => f.toLowerCase().endsWith('.zip'))
-        const txtText = record?.shaderPack ? await readText(join(shaderDir, `${record.shaderPack}.txt`)) : null
+        const available = await listShaderPacks(shaderDir)
+        const txtPack = record && appliedByLauncher(record) ? record.shaderPack : policy.shader
+        const txtText = record ? await readText(join(shaderDir, `${txtPack}.txt`)) : null
         const txt = txtText === null ? null : Object.fromEntries(parseProperties(txtText))
         const plan = planShaders({ choice, preset, policy, record, iris, txt, available })
 
@@ -239,13 +241,18 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
           const fromTxt = join(shaderDir, `${plan.from}.txt`)
           const toTxt = join(shaderDir, `${plan.to}.txt`)
           if ((await readText(toTxt)) === null && (await readText(fromTxt)) !== null) await copyFile(fromTxt, toTxt)
-          await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: plan.to }), 'utf8')
-          record = { ...(record ?? baseRecord(choice, preset, iris)), shaderPack: plan.to, customized: true }
+          const enabled: Record<string, string> = plan.setEnabled === undefined ? {} : { enableShaders: String(plan.setEnabled) }
+          await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: plan.to, ...enabled }), 'utf8')
+          // record.shaderPack continua sendo o que o launcher aplicou: o shader do jogador não pode entrar ali.
+          record = { ...(record ?? baseRecord(choice, preset, iris)), choice, tier: preset, customized: true }
           recordChanged = true
           log(t('log.shaderMigrated', { shader: plan.to }))
         } else {
-          if (record && record.customized !== plan.customized) {
-            record = { ...record, customized: plan.customized }
+          if (plan.setEnabled !== undefined && iris && plan.setEnabled !== iris.enabled) {
+            await writeFile(irisPath, setProperties(irisText ?? '', { enableShaders: String(plan.setEnabled) }), 'utf8')
+          }
+          if (record && (record.customized !== plan.customized || record.choice !== choice)) {
+            record = { ...record, choice, tier: record.choice === choice ? record.tier : preset, customized: plan.customized }
             recordChanged = true
           } else if (!record && plan.customized) {
             record = { ...baseRecord(choice, preset, iris), customized: true }
@@ -312,11 +319,26 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
   if (recordChanged) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { offeredPacks: offered, shaders: record } satisfies RecordFile)
 }
 
+/** Shaders que o Iris lista: zips e pastas com "shaders/" dentro. */
+export async function listShaderPacks(shaderDir: string): Promise<string[]> {
+  const entries = await readdir(shaderDir, { withFileTypes: true }).catch(() => [])
+  const found = await Promise.all(
+    entries.map(async (e) => {
+      if (e.name.toLowerCase().endsWith('.zip') && !e.isDirectory()) return true
+      // stat segue links: pasta ligada por atalho de sistema (junction) também vale.
+      const inner = await stat(join(shaderDir, e.name, 'shaders')).catch(() => null)
+      return inner?.isDirectory() ?? false
+    })
+  )
+  return entries.filter((_, i) => found[i]).map((e) => e.name)
+}
+
+/** Registro de quem ainda não recebeu shader do launcher: sem shaderPack nem policyKey (veja appliedByLauncher). */
 function baseRecord(choice: GraphicsChoice, preset: GraphicsPreset, iris: IrisState | null): GraphicsRecord {
   return {
     choice,
     tier: preset,
-    shaderPack: iris?.shaderPack ?? '',
+    shaderPack: '',
     enabled: iris?.enabled ?? false,
     profile: '',
     options: {},
@@ -343,6 +365,8 @@ export async function graphicsStatus(
   const { verdict } = choosePresets('auto', hw)
   const hasGraphics = Boolean(state?.client?.presets || state?.client?.graphics)
   const record = instanceDir && hasGraphics ? await readGraphicsRecord(instanceDir) : null
+  // O shader em uso é o do iris.properties: o jogador pode ter escolhido outro no jogo.
+  const iris = record && instanceDir ? irisState(await readText(join(instanceDir, IRIS_FILE))) : null
   const presets: GraphicsStatus['presets'] = {}
   if (hasGraphics) {
     for (const p of GRAPHICS_PRESETS) {
@@ -375,7 +399,7 @@ export async function graphicsStatus(
       record && (record.profile || record.customized)
         ? {
             preset: record.tier,
-            shader: shaderDisplayName(record.shaderPack),
+            shader: shaderDisplayName(iris?.shaderPack || record.shaderPack),
             profile: record.profile,
             enabled: record.enabled,
             customized: record.customized,
