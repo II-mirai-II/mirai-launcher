@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,7 @@ import { gameState, isGameRunning, launchGame, stopGame } from './launch'
 import { graphicsStatus, requestGraphicsRestore } from './graphics'
 import { checkPack, generatePack, readLocalManifest, readPackState, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
-import { applySession, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
+import { applySession, checkAccess, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
 import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
@@ -73,6 +73,12 @@ const handlers: Handlers = {
   'app:openExternal': async (url) => {
     if (!/^https:\/\//i.test(url)) throw new Error(t('err.httpsOnly'))
     await shell.openExternal(url)
+  },
+  'app:attention': () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win || win.isFocused()) return
+    win.flashFrame(true)
+    win.once('focus', () => win.flashFrame(false))
   },
 
   'config:get': () => loadConfig(),
@@ -139,7 +145,8 @@ const handlers: Handlers = {
   },
   'session:discover': ({ enabled }) => setDiscovery(enabled),
 
-  'game:launch': ({ instanceId, joinServer }) => launchGame(instanceId, joinServer),
+  'game:launch': (req) => launchGame(req),
+  'game:access': () => checkAccess(),
   'game:stop': () => stopGame(),
   'game:state': () => gameState(),
 

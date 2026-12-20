@@ -80,7 +80,7 @@ void app.whenReady().then(async () => {
     const { launchGame, stopGame, isGameRunning } = await import('../src/main/launch')
     const waitMs = Number(process.env.SMOKE_WAIT_MS ?? 240_000)
     say(`Lançando e entrando em ${process.env.JOIN_SERVER} (fica aberto ${waitMs / 1000} s)...`)
-    await launchGame(result.instanceId, process.env.JOIN_SERVER)
+    await launchGame({ instanceId: result.instanceId, joinServer: process.env.JOIN_SERVER })
     const deadline = Date.now() + waitMs
     while (Date.now() < deadline && isGameRunning()) await new Promise((r) => setTimeout(r, 2000))
     if (isGameRunning()) {

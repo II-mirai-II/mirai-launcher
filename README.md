@@ -141,6 +141,12 @@ node mirai-session-server.cjs --public-host meu.dominio --port 25585 [--password
 
 Operadora com CGNAT: se ela entrega IPv6 e todos os jogadores têm IPv6, dá para conectar direto pelo IPv6, com um nome de DDNS e o servidor de sessão com `--host ::`; se ela liberar duas portas externas, também dá para conectar direto; sem nenhum dos dois, use uma rede privada do Tailscale. Os três roteiros estão no [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md). A montagem real do Survival Plus (Tailscale, horários, Discord, atualização automática) está em `servidor-linux/` no repositório do modpack.
 
+**Whitelist:** com `--minecraft <pasta do servidor>`, o servidor de sessão diz ao launcher se o nick está liberado (`POST /mirai/access`, com o token do jogador). O Jogar pergunta depois de conferir o resto (modpack, Java, sessão e nick) e antes de abrir o jogo:
+
+- **Não liberado:** a janela *Falta só o mirai te liberar* (`AccessDialog.tsx`) fica perguntando a cada 8 s e libera o Jogar na hora. O nick vai para `pedidos-liberacao.txt`, na pasta de dados, e o `discord-liberar.py` do repositório do modpack avisa o dono no Discord.
+- **Liberado com outras maiúsculas:** a janela oferece trocar para o nick certo.
+- **Sem resposta, ou sessão antiga ou sem `--minecraft`:** o jogo abre como sempre.
+
 As capas viajam pelo mesmo caminho das skins. Um servidor dedicado já instalado precisa receber o `mirai-session-server.cjs` novo; com o antigo nada quebra, mas as capas não aparecem.
 
 Modelo de confiança: cada nickname pertence à primeira instalação do launcher que o registrou, para sempre (sem diferença entre maiúsculas e minúsculas); o dono do servidor libera um nick escrevendo-o em `liberar-nicks.txt`, na pasta de dados da sessão. Quem tem conta original e joga por outro launcher entra pela lista `contas-mojang.txt`, e quem confirma é a Mojang (veja o [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md)). Quem alcança o servidor de sessão ainda pode registrar nicks livres. Em servidores expostos à internet, use `--password`. Com Tailscale, limite as portas na política de acesso: o ufw não filtra o que chega pela `tailscale0` (veja o [SERVIDOR-DEDICADO.md](SERVIDOR-DEDICADO.md)).
@@ -190,7 +196,7 @@ Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React
 |---|---|
 | `scripts/smoke.ts` | Instala Java 25 e Minecraft + NeoForge de verdade e abre o jogo com o authlib-injector (`SMOKE_STEPS=java25,install,launch`). |
 | `scripts/modpack-smoke.ts` | Gerar manifesto → instalar → atualizar → remover, contra um servidor HTTP local (`MIRAI_RAW_BASE_URL`, hook só para testes). |
-| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). |
+| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). Com `SMOKE_ACCESS=1`, as janelas de liberação na whitelist, contra um servidor de sessão local. |
 | `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* (com as linhas de status) → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
 
 Use um `SMOKE_DIR` curto: caminhos acima de 260 caracteres quebram o carregamento das DLLs do LWJGL no Windows. Lembre de remover `ELECTRON_RUN_AS_NODE` do ambiente (veja acima).

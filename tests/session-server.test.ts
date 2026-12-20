@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createSessionServer, MOJANG_FILE, RELEASE_FILE, type SessionServer } from '../src/session-server/server'
+import { createSessionServer, MOJANG_FILE, RELEASE_FILE, REQUESTS_FILE, type SessionServer } from '../src/session-server/server'
 import { offlineUuid, undashedUuid } from '../src/shared/uuid'
 import { makePng } from './helpers'
 
@@ -393,6 +393,74 @@ describe('senha da sessão', () => {
       await rm(protectedDir, { recursive: true, force: true })
     }
   }, 60_000)
+})
+
+describe('whitelist (/mirai/access): o launcher sabe antes de abrir o jogo', () => {
+  let base: string
+  let mc: string
+  let srv: SessionServer
+  let url: string
+  const uuid = (name: string) => ({ uuid: offlineUuid(name), name })
+  const write = (file: string, data: unknown) => writeFile(join(mc, file), typeof data === 'string' ? data : JSON.stringify(data))
+  const send = (path: string, body: unknown) =>
+    fetch(`${url}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const tokenOf = async (nickname: string): Promise<string> =>
+    ((await (await send('/mirai/register', { nickname, clientId: `client-${nickname}-0001` })).json()) as { accessToken: string }).accessToken
+  const access = async (accessToken: string) => (await send('/mirai/access', { accessToken })).json()
+  const requested = () => readFile(join(base, REQUESTS_FILE), 'utf8').catch(() => '')
+
+  beforeAll(async () => {
+    base = await mkdtemp(join(tmpdir(), 'mirai-session-wl-'))
+    mc = await mkdtemp(join(tmpdir(), 'mirai-mc-'))
+    await write('server.properties', 'motd=oi\r\nwhite-list=true\r\n')
+    await write('whitelist.json', [uuid('Liberada'), uuid('destru')])
+    await write('ops.json', [uuid('Chefe')])
+    srv = createSessionServer({ dataDir: base, port: 0, minecraftDir: mc })
+    url = `http://127.0.0.1:${(await srv.start()).port}`
+  }, 60_000)
+  afterAll(async () => {
+    await srv.stop()
+    await rm(base, { recursive: true, force: true })
+    await rm(mc, { recursive: true, force: true })
+  })
+
+  it('na lista ou op: liberado, sem pedido', async () => {
+    expect(await access(await tokenOf('Liberada'))).toEqual({ status: 'allowed' })
+    expect(await access(await tokenOf('Chefe'))).toEqual({ status: 'allowed' })
+    expect(await requested()).toBe('')
+  })
+
+  it('fora da lista: espera, com um pedido só por mais que pergunte, e libera assim que entra na lista', async () => {
+    const token = await tokenOf('Novato')
+    for (let i = 0; i < 3; i++) expect(await access(token)).toEqual({ status: 'waiting' })
+    expect(await requested()).toBe('Novato\n')
+    await write('whitelist.json', [uuid('Liberada'), uuid('destru'), uuid('Novato')])
+    expect(await access(token)).toEqual({ status: 'allowed' })
+  })
+
+  it('liberado com outras maiúsculas: diz qual é o nick e não gera pedido', async () => {
+    const before = await requested()
+    expect(await access(await tokenOf('Destru'))).toEqual({ status: 'waiting', allowedAs: 'destru' })
+    expect(await requested()).toBe(before)
+  })
+
+  it('token inválido é recusado', async () => {
+    expect((await send('/mirai/access', { accessToken: 'nao-existe' })).status).toBe(403)
+  })
+
+  it('lista ilegível: não sabe; whitelist desligada: todos entram', async () => {
+    const token = await tokenOf('Outro')
+    await write('whitelist.json', '[{"uuid":')
+    expect(await access(token)).toEqual({ status: 'unknown' })
+    await write('server.properties', 'white-list=false\n')
+    expect(await access(token)).toEqual({ status: 'allowed' })
+  })
+
+  it('sem a pasta do Minecraft (solo, LAN): não sabe', async () => {
+    const res = await register('SemPasta', 'client-sempasta-01')
+    const { accessToken } = (await res.json()) as { accessToken: string }
+    expect(await (await post('/mirai/access', { accessToken })).json()).toEqual({ status: 'unknown' })
+  })
 })
 
 describe('persistência', () => {

@@ -8,10 +8,11 @@
  * Opcionais: SMOKE_LANG=en roda a interface em inglês (padrão: o idioma salvo, português na primeira vez);
  * SMOKE_GALLERY=1 percorre a galeria do SkinMC nas boas-vindas e em Personalizar (usa a internet); SMOKE_PERF=1 mede os
  * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log; SMOKE_UPDATE=1 mostra cada
- * estado da atualização do launcher (estados falsos: nada é baixado nem instalado).
+ * estado da atualização do launcher (estados falsos: nada é baixado nem instalado); SMOKE_ACCESS=1 percorre as
+ * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos).
  */
-import { app, BrowserWindow } from 'electron'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
 import type { UpdateState } from '../src/shared/types'
@@ -283,6 +284,121 @@ async function updateStates(win: BrowserWindow): Promise<void> {
   await wait(500)
 }
 
+/**
+ * Jogar sem estar liberado (SMOKE_ACCESS=1): espera, liberação, nick com outras maiúsculas e abrir mesmo assim. O
+ * servidor de sessão e a whitelist são de verdade, numa pasta temporária.
+ */
+async function accessFlow(win: BrowserWindow, clickButton: (label: string) => Promise<unknown>): Promise<void> {
+  const { createSessionServer, REQUESTS_FILE } = await import('../src/session-server/server')
+  const { applySession, checkAccess, registerPlayer } = await import('../src/main/session')
+  const { getConfig, updateConfig } = await import('../src/main/config')
+  const { offlineUuid } = await import('../src/shared/uuid')
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const screen = (name: string): string => `document.querySelector('dialog[open][data-screen="${name}"]')`
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(`liberação: ${what}`)
+    say(`ok: ${what}`)
+  }
+  const shot = async (name: string): Promise<void> => {
+    await wait(700)
+    // Logo depois de recarregar a página, a captura pode falhar uma vez (UnknownVizError).
+    const image = await win.webContents.capturePage().catch(() => wait(1000).then(() => win.webContents.capturePage()))
+    writeFileSync(join(shots!, `A-${name}.png`), image.toPNG())
+  }
+  const replace = (channel: string, fn: (req: never) => unknown): void => {
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, async (_e, req: unknown) => ({ ok: true, data: await fn(req as never) }))
+  }
+
+  const base = join(dir!, 'liberacao')
+  const mc = join(base, 'minecraft')
+  mkdirSync(mc, { recursive: true })
+  const whitelist = (...names: string[]): void =>
+    writeFileSync(join(mc, 'whitelist.json'), JSON.stringify(names.map((name) => ({ uuid: offlineUuid(name), name }))))
+  writeFileSync(join(mc, 'server.properties'), 'white-list=true\n')
+  whitelist('destru')
+  const server = createSessionServer({ dataDir: join(base, 'dados'), port: 0, minecraftDir: mc })
+  const { port } = await server.start()
+  await updateConfig({ nickname: 'Novato', onboarded: true, session: { mode: 'join', joinAddress: `127.0.0.1:${port}` }, activeInstanceId: 'pack' })
+
+  const launches: Array<{ joinServer?: string; checkAccess?: boolean; opened: boolean }> = []
+  replace('modpack:check', () => ({ remote: { name: 'Survival Plus', version: '1' }, installedVersion: '1', updateAvailable: false }))
+  replace('instances:list', () => [{ id: 'pack', name: 'Survival Plus', minecraft: '1.21.1', neoforge: '21.1.268', origin: 'modpack', installed: true }])
+  replace('game:launch', async (req: { joinServer?: string; checkAccess?: boolean }) => {
+    await applySession()
+    await registerPlayer(null, null)
+    const access = req.checkAccess ? await checkAccess() : null
+    const blocked = access?.status === 'waiting' ? access : null
+    launches.push({ ...req, opened: blocked === null })
+    return blocked
+  })
+  await win.reload()
+  await waitFor(win, `document.querySelectorAll('button').length > 2`, 'interface pronta de novo')
+  await wait(1500)
+
+  try {
+    await clickButton(L('nav.play'))
+    await wait(900)
+    await clickButton(L('nav.play'))
+    await waitFor(win, screen('acesso-esperando'), 'janela de espera')
+    await shot('esperando')
+    check(readFileSync(join(base, 'dados', REQUESTS_FILE), 'utf8') === 'Novato\n', 'o pedido foi registrado uma vez')
+    check(!launches.at(-1)!.opened, 'o jogo não abriu')
+
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+    await waitFor(win, `!document.querySelector('dialog')`, 'Esc fecha a janela')
+    check(!(await js<boolean>(`document.body.textContent.includes(${JSON.stringify(L('home.tagline'))})`)), 'Esc fecha a janela e continua na tela Jogar')
+
+    await clickButton(L('nav.play'))
+    await waitFor(win, screen('acesso-esperando'), 'janela de espera de novo')
+    win.setSize(900, 600)
+    await shot('esperando-minima')
+    win.setSize(1120, 740)
+    whitelist('destru', 'Novato')
+    await waitFor(win, screen('acesso-liberado'), 'liberação percebida', 12_000)
+    await shot('liberado')
+    await js(`${screen('acesso-liberado')}.querySelector('button:last-of-type').click()`)
+    await waitFor(win, `!document.querySelector('dialog')`, 'Jogar fecha a janela')
+    await wait(500)
+    check(launches.at(-1)!.opened && Boolean(launches.at(-1)!.joinServer), 'liberado: o jogo abre e entra no servidor')
+
+    await js(`window.mirai.invoke('config:set', { nickname: 'Outro1' })`)
+    await clickButton(L('nav.play'))
+    await waitFor(win, screen('acesso-esperando'), 'espera do segundo nick')
+    await clickButton(L('access.openAnyway'))
+    await wait(700)
+    check(launches.at(-1)!.opened && !launches.at(-1)!.joinServer, 'abrir mesmo assim: o jogo abre sem entrar no servidor')
+
+    await js(`window.mirai.invoke('config:set', { nickname: 'DESTRU' })`)
+    await win.reload()
+    await waitFor(win, `document.querySelectorAll('button').length > 2`, 'interface pronta com o nick trocado')
+    await wait(1500)
+    await clickButton(L('nav.play'))
+    await wait(900)
+    await clickButton(L('nav.play'))
+    await waitFor(win, screen('acesso-maiusculas'), 'janela das maiúsculas')
+    await shot('maiusculas')
+    await js(`${screen('acesso-maiusculas')}.querySelector('button:last-of-type').click()`)
+    await waitFor(win, `!document.querySelector('dialog')`, 'trocar o nick fecha a janela')
+    await wait(700)
+    check(getConfig().nickname === 'destru' && launches.at(-1)!.opened, 'trocou para o nick liberado e abriu o jogo')
+
+    await server.stop()
+    replace('game:launch', async () => {
+      const access = await checkAccess()
+      launches.push({ opened: access.status !== 'waiting' })
+      return access.status === 'waiting' ? access : null
+    })
+    await clickButton(L('nav.play'))
+    await wait(1500)
+    check(launches.at(-1)!.opened, 'servidor de sessão fora do ar: a liberação não impede o jogo de abrir')
+    say('ok: liberação completa')
+  } finally {
+    await server.stop()
+  }
+}
+
 const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
 const L = (key: MessageKey): string => translate(LANG, key)
 const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
@@ -345,6 +461,12 @@ void app.whenReady().then(async () => {
     writeFileSync(join(shots, '00-Inicio.png'), (await win.webContents.capturePage()).toPNG())
     say('ok: Início')
     if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
+    if (process.env.SMOKE_ACCESS === '1') {
+      await accessFlow(win, clickButton)
+      say('UI SMOKE OK')
+      win.destroy()
+      return
+    }
 
     for (const [index, label] of PAGES.entries()) {
       if (index > 0) {

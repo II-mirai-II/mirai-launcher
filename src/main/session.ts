@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { AddressError, normalizeAddress } from '@shared/address'
-import type { AppConfig, SessionStatus, SessionTestResult } from '@shared/types'
+import { isValidNickname } from '@shared/nickname'
+import type { AppConfig, ServerAccess, SessionStatus, SessionTestResult } from '@shared/types'
 import { createSessionServer, type SessionServer } from '../session-server/server'
 import { getLanAddresses, startAnnouncer, startListener } from '../session-server/discovery'
 import { getConfig } from './config'
@@ -161,6 +162,9 @@ export interface PlayerSession {
   uuid: string
 }
 
+/** Token do último registro. Registrar de novo invalida o anterior, que pode ser o do jogo aberto. */
+let playerToken: string | null = null
+
 /** Registra o jogador (nick + skin) no servidor de sessão atual e devolve o token para o launch. */
 export async function registerPlayer(skinPng: Buffer | null, capePng: Buffer | null): Promise<PlayerSession> {
   if (!apiRoot) throw new Error(t('err.sessionInactive'))
@@ -186,7 +190,32 @@ export async function registerPlayer(skinPng: Buffer | null, capePng: Buffer | n
     throw new Error(t('err.sessionConnect', { address: apiRoot }))
   }
   if (!res.ok) throw new Error(await registerError(res, cfg.nickname))
-  return (await res.json()) as PlayerSession
+  const player = (await res.json()) as PlayerSession
+  playerToken = player.accessToken
+  return player
+}
+
+/**
+ * O jogador registrado está liberado no servidor (whitelist)? Quem só depende disso já fica com o pedido feito ao dono.
+ * Sem resposta, ou num servidor de sessão que não sabe responder, vem `unknown`: isto nunca impede o jogo de abrir.
+ */
+export async function checkAccess(): Promise<ServerAccess> {
+  if (!apiRoot || !playerToken || currentMode !== 'join') return { status: 'unknown' }
+  try {
+    const res = await fetch(`${apiRoot}/mirai/access`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken: playerToken }),
+      signal: AbortSignal.timeout(5000)
+    })
+    const access = res.ok ? ((await res.json()) as Partial<ServerAccess>) : {}
+    if (access.status === 'allowed') return { status: 'allowed' }
+    if (access.status !== 'waiting') return { status: 'unknown' }
+    const { allowedAs } = access
+    return { status: 'waiting', ...(typeof allowedAs === 'string' && isValidNickname(allowedAs) ? { allowedAs } : {}) }
+  } catch {
+    return { status: 'unknown' }
+  }
 }
 
 /** Testa se um servidor de sessão remoto responde (botão "Testar conexão"). */

@@ -8,7 +8,7 @@ import { syncGameLanguage } from '@shared/game-language'
 import { autoMemoryMb } from '@shared/memory'
 import { offlineUuid } from '@shared/uuid'
 import type { Language } from '@shared/i18n'
-import type { GameState } from '@shared/types'
+import type { GameState, ServerAccess } from '@shared/types'
 import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
 import { emit, runTask } from './events'
@@ -21,7 +21,7 @@ import { joinServerOptions } from './join'
 import { readPackState } from './modpack'
 import { t } from './i18n'
 import { paths } from './paths'
-import { applySession, registerPlayer } from './session'
+import { applySession, checkAccess, registerPlayer } from './session'
 import { readCapePng, readSkinPng } from './skin'
 
 let current: ChildProcess | null = null
@@ -55,12 +55,21 @@ function pipeLines(source: Readable | null, stream: 'stdout' | 'stderr'): void {
   })
 }
 
-export async function launchGame(instanceId: string, joinServer?: string): Promise<void> {
+export interface LaunchRequest {
+  instanceId: string
+  /** Entra direto neste servidor ao abrir. */
+  joinServer?: string
+  /** Não abre o jogo se só faltar a liberação na whitelist do servidor da sessão. */
+  checkAccess?: boolean
+}
+
+/** Abre o jogo (null) ou devolve a liberação que falta, e então o jogo não foi aberto. */
+export async function launchGame(request: LaunchRequest): Promise<ServerAccess | null> {
   if (current) throw new Error(t('err.gameRunning'))
   if (launching) throw new Error(t('err.gameOpening'))
   launching = true
   try {
-    await prepareAndSpawn(instanceId, joinServer)
+    return await prepareAndSpawn(request)
   } finally {
     launching = false
   }
@@ -82,8 +91,8 @@ async function applyGameLanguage(gamePath: string, language: Language): Promise<
 
 const readLang = (options: string): string => /^lang:(.*)$/m.exec(options)?.[1] ?? '?'
 
-async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise<void> {
-  await runTask('launch', async (progress) => {
+async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllowed }: LaunchRequest): Promise<ServerAccess | null> {
+  return runTask('launch', async (progress) => {
     const cfg = getConfig()
     const inst = await getInstance(instanceId)
     if (!(await isInstalled(inst)) || !inst.versionId) {
@@ -103,6 +112,15 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
     const session = await applySession()
     if (!session.apiRoot) throw new Error(t('err.sessionUnavailable'))
     const player = await registerPlayer(await readSkinPng(), await readCapePng())
+
+    // Tudo certo neste PC. Falta só a whitelist? Diz agora, em vez de abrir o jogo inteiro para ele ser recusado.
+    if (mustBeAllowed) {
+      const access = await checkAccess()
+      if (access.status === 'waiting') {
+        log(t('log.accessWaiting', { nick: cfg.nickname }))
+        return access
+      }
+    }
 
     const gamePath = paths.instanceDir(inst.id)
     await mkdir(`${gamePath}/mods`, { recursive: true })
@@ -170,6 +188,7 @@ async function prepareAndSpawn(instanceId: string, joinServer?: string): Promise
       currentInstanceId = null
       emit('game:state', gameState())
     })
+    return null
   })
 }
 

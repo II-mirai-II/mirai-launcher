@@ -224,6 +224,16 @@ export interface SessionTestResult {
   error?: string
 }
 
+/**
+ * O jogador está liberado no servidor (whitelist)? `unknown`: a sessão não sabe (solo, LAN, servidor antigo ou sem
+ * resposta), e o jogo abre como sempre.
+ */
+export interface ServerAccess {
+  status: 'allowed' | 'waiting' | 'unknown'
+  /** O mesmo nick já está liberado com outras maiúsculas. Para o jogo, são dois personagens. */
+  allowedAs?: string
+}
+
 // ---------- Tarefas, jogo e servidor dedicado ----------
 
 export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated'

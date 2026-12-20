@@ -21,7 +21,7 @@ Quem já jogava no servidor antigo não precisa refazer nada aqui: o convite con
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.
 4. Clique em **Jogar**. O jogo abre e já entra no servidor.
 
-Não tem senha: o convite do Tailscale já é o seu acesso.
+Não tem senha, mas na primeira vez eu preciso liberar o seu nick. O launcher me avisa sozinho quando você clica em **Jogar** e mostra **Falta só o mirai te liberar**. Deixe essa janela aberta: assim que eu liberar, ela muda para **Você foi liberado!**, e é só clicar em **Jogar**.
 
 ## Skin e capa (opcional)
 
@@ -102,5 +102,7 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 | "Não encontrei o servidor" | Confira se o Tailscale está ligado, se você aceitou o convite e se está dentro do horário do servidor. |
 | O Windows pergunta se libera o **Java** / **javaw** no firewall | Clique em **Permitir acesso**. Se negar, você entra no servidor e cai uns 30 s depois com "Tempo esgotado". Se já negou, procure "Permitir um aplicativo pelo Firewall do Windows" no menu Iniciar e marque o Java nas redes Privada e Pública. |
 | "O nickname já pertence a outro jogador" | Cada nick fica com o primeiro launcher que entrou com ele. Escolha outro em **Personalizar**. Se o nick é seu e você trocou de PC ou reinstalou o launcher, peça para liberarem o nick no servidor. |
+| "Falta só o mirai te liberar" | Está tudo certo no seu PC, e o pedido já chegou para mim no Discord. Espere com o launcher aberto. Está demorando? Me chama. |
+| "Seu nick está com outras maiúsculas" | Clique em **Jogar como ...**, com o nick liberado. "Fulano" e "fulano" são dois personagens diferentes para o jogo. |
 | Na lista de servidores aparece versão de pack diferente | Feche o jogo e clique em **Jogar** de novo: ele confere e atualiza o pack antes de abrir. |
 | Qualquer outra coisa | Me chama e manda um print da tela do launcher. |

@@ -222,6 +222,18 @@ export const en: Messages = {
   'play.logs': 'Logs',
   'play.consoleEmpty': 'Nothing here yet. Open the game to see its output.',
 
+  // Only the server whitelist approval is missing
+  'access.title': 'You just need mirai to let you in',
+  'access.text': 'Everything is ready on your PC. The server only accepts players approved by mirai, and the nickname {nick} is not on the list yet. The request has already been sent to mirai on Discord.',
+  'access.waiting': 'Waiting for approval. Keep this window open.',
+  'access.releasedTitle': 'You are in!',
+  'access.releasedText': 'The nickname {nick} can now join the server.',
+  'access.caseTitle': 'Your nickname has different capital letters',
+  'access.caseText': 'The approved nickname is {allowed}, and the launcher is set to {nick}. For the game they are two different characters. Use the approved one to keep playing as yours.',
+  'access.useNick': 'Play as {nick}',
+  'access.openAnyway': 'Open without joining the server',
+  'access.close': 'Close',
+
   // Sessão
   'common.save': 'Save',
   'common.hide': 'Hide',
@@ -523,6 +535,7 @@ export const en: Messages = {
   'log.memory': 'Game memory: {gb} GB.',
   'log.memoryAuto': 'Game memory: {gb} GB (automatic).',
   'log.argfile': 'Long command line: using a Java argument file.',
+  'log.accessWaiting': 'The game did not open: the nickname {nick} has not been approved on the server yet.',
   'log.started': 'Process started (PID {pid}). Skin session: {session}',
   'log.exited': 'The game exited (code {code}).',
 

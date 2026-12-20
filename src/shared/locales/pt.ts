@@ -220,6 +220,18 @@ export const pt = {
   'play.logs': 'Logs',
   'play.consoleEmpty': 'Nada por aqui ainda. Abra o jogo para ver a saída.',
 
+  // Só falta a liberação na whitelist do servidor
+  'access.title': 'Falta só o mirai te liberar',
+  'access.text': 'Está tudo pronto no seu PC. O servidor só aceita quem o mirai libera, e o nick {nick} ainda não está na lista. O pedido já foi enviado para ele no Discord.',
+  'access.waiting': 'Esperando a liberação. Deixe esta janela aberta.',
+  'access.releasedTitle': 'Você foi liberado!',
+  'access.releasedText': 'O nick {nick} já pode entrar no servidor.',
+  'access.caseTitle': 'Seu nick está com outras maiúsculas',
+  'access.caseText': 'O nick liberado é {allowed}, e o launcher está com {nick}. Para o jogo são dois personagens diferentes. Use o liberado para continuar com o seu.',
+  'access.useNick': 'Jogar como {nick}',
+  'access.openAnyway': 'Abrir sem entrar no servidor',
+  'access.close': 'Fechar',
+
   // Sessão
   'common.save': 'Salvar',
   'common.hide': 'Ocultar',
@@ -521,6 +533,7 @@ export const pt = {
   'log.memory': 'Memória do jogo: {gb} GB.',
   'log.memoryAuto': 'Memória do jogo: {gb} GB (automática).',
   'log.argfile': 'Linha de comando longa: usando arquivo de argumentos do Java.',
+  'log.accessWaiting': 'O jogo não abriu: o nick {nick} ainda não foi liberado no servidor.',
   'log.started': 'Processo iniciado (PID {pid}). Sessão de skins: {session}',
   'log.exited': 'O jogo foi encerrado (código {code}).',
 

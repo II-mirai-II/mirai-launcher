@@ -82,7 +82,7 @@ void app.whenReady().then(async () => {
       const { sessionStatus } = await import('../src/main/session')
       const waitMs = Number(process.env.SMOKE_WAIT_MS ?? 90_000)
       say(`Lançando o jogo (fica aberto ${waitMs / 1000}s)...`)
-      await launchGame('smoke')
+      await launchGame({ instanceId: 'smoke' })
       say(`Sessão: ${JSON.stringify(sessionStatus())}`)
       await new Promise((r) => setTimeout(r, waitMs))
       stopGame()

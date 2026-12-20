@@ -1,10 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { InvalidSkinError } from '../shared/png'
 import { isValidNickname } from '../shared/nickname'
+import type { ServerAccess } from '../shared/types'
 import { dashUuid, offlineUuid, undashedUuid } from '../shared/uuid'
 import { renderHead } from './head'
 import { loadOrCreateKeys, signBase64, type KeyPair } from './keys'
@@ -37,6 +38,8 @@ export interface SessionServerOptions {
   password?: string
   /** Base do sessionserver da Mojang, para as contas de contas-mojang.txt. Os testes trocam por um falso. */
   mojangSessionUrl?: string
+  /** Pasta do servidor Minecraft nesta máquina: com ela, /mirai/access diz ao launcher se o nick está na whitelist. */
+  minecraftDir?: string
   serverName?: string
   version?: string
   /** Chamado ao fim de cada requisição ("GET /textures/... -> 200"). */
@@ -108,6 +111,14 @@ export const RELEASE_FILE = 'liberar-nicks.txt'
  * esses nicks. Linhas com # são comentário; o nick vale com as maiúsculas escritas aqui.
  */
 export const MOJANG_FILE = 'contas-mojang.txt'
+
+/**
+ * Nicks que clicaram em Jogar sem estar na whitelist, um por linha, na pasta de dados. Quem avisa o dono do servidor
+ * lê e apaga o arquivo (no Survival Plus, o discord-liberar.py do repositório do modpack).
+ */
+export const REQUESTS_FILE = 'pedidos-liberacao.txt'
+/** O launcher pergunta de novo a cada poucos segundos enquanto espera: o pedido do mesmo nick não se repete antes disso. */
+const REQUEST_REPEAT_MS = 10 * 60 * 1000
 const MOJANG_SESSION_URL = 'https://sessionserver.mojang.com'
 const MOJANG_TEXTURE_URL = /^https?:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]{16,128}$/
 const MOJANG_TIMEOUT_MS = 5000
@@ -174,6 +185,8 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
   let keys: KeyPair | null = null
   let state: PersistedState = { profiles: {}, tokens: {} }
   const joins = new Map<string, JoinRecord>()
+  /** UUID -> hora do último pedido gravado em REQUESTS_FILE. */
+  const requests = new Map<string, number>()
   const seenHosts = new Set<string>(['127.0.0.1', 'localhost'])
   let server: Server | null = null
   let boundPort = 0
@@ -409,6 +422,39 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     sendJson(res, 200, { accessToken, uuid, name: nickname })
   }
 
+  /** Este perfil entra no servidor Minecraft desta máquina? Segue a regra do jogo: whitelist desligada, op ou na lista. */
+  async function whitelistAccess(minecraftDir: string, profile: StoredProfile): Promise<ServerAccess> {
+    const read = (file: string): Promise<string> => readFile(join(minecraftDir, file), 'utf8')
+    const entries = async (file: string): Promise<Record<string, unknown>[]> => (JSON.parse(await read(file)) as unknown[]).map(looseRecord)
+    try {
+      if (!/^\s*white-list\s*=\s*true\s*$/im.test(await read('server.properties'))) return { status: 'allowed' }
+      const whitelist = await entries('whitelist.json')
+      const listed = (list: Record<string, unknown>[]): boolean => list.some((e) => e.uuid === profile.uuid)
+      if (listed(whitelist) || listed(await entries('ops.json').catch(() => []))) return { status: 'allowed' }
+      const lower = profile.name.toLowerCase()
+      const other = whitelist.map((e) => e.name).find((name) => typeof name === 'string' && name.toLowerCase() === lower)
+      return { status: 'waiting', ...(typeof other === 'string' ? { allowedAs: other } : {}) }
+    } catch {
+      return { status: 'unknown' } // servidor ainda não montado ou arquivo sendo gravado: o launcher abre o jogo como sempre
+    }
+  }
+
+  /** O launcher pergunta antes de abrir o jogo. Quem só depende da liberação já fica com o pedido registrado. */
+  async function handleAccess(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = asRecord(await readJsonBody(req))
+    const uuid = typeof body.accessToken === 'string' ? state.tokens[body.accessToken] : undefined
+    const profile = uuid ? state.profiles[uuid] : undefined
+    if (!profile) throw new HttpError(403, 'ForbiddenOperationException', 'Invalid token.')
+
+    const access: ServerAccess = options.minecraftDir ? await whitelistAccess(options.minecraftDir, profile) : { status: 'unknown' }
+    if (access.status !== 'waiting') requests.delete(profile.uuid)
+    else if (!access.allowedAs && Date.now() - (requests.get(profile.uuid) ?? 0) > REQUEST_REPEAT_MS) {
+      await appendFile(join(options.dataDir, REQUESTS_FILE), `${profile.name}\n`)
+      requests.set(profile.uuid, Date.now())
+    }
+    sendJson(res, 200, access)
+  }
+
   async function handleJoin(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = asRecord(await readJsonBody(req))
     const accessToken = typeof body.accessToken === 'string' ? body.accessToken : ''
@@ -565,6 +611,8 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
         return sendJson(res, 200, { name: serverName, version, passwordRequired: Boolean(options.password) })
       case 'POST /mirai/register':
         return handleRegister(req, res)
+      case 'POST /mirai/access':
+        return handleAccess(req, res)
       case 'POST /sessionserver/session/minecraft/join':
         return handleJoin(req, res)
       case 'GET /sessionserver/session/minecraft/hasJoined':

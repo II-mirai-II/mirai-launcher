@@ -324,6 +324,9 @@ Deve imprimir `Servidor de sessão em execução` e o `API root`. Opções:
 | `--password` | Senha exigida para registrar jogadores. **Use em servidor exposto.** |
 | `--data` | Pasta de dados (chaves RSA, perfis, skins). **Faça backup** e não apague: a chave identifica o servidor. |
 | `--name` | Nome exibido. |
+| `--minecraft` | Pasta do servidor Minecraft nesta máquina (ex.: `/opt/mirai/server`). Com ela, o launcher avisa quem ainda não está na whitelist antes de abrir o jogo. Veja "Whitelist" abaixo. |
+
+**Whitelist:** com `--minecraft`, o launcher pergunta (`POST /mirai/access`) se o nick está liberado logo antes de abrir o jogo. Quem não está vê um aviso e continua depois que for liberado, sem reabrir nada. O nick vai para `pedidos-liberacao.txt`, na pasta `--data`, um por linha: um script seu pode ler, apagar o arquivo e avisar você. Sem a opção, ou com a whitelist desligada, o jogo abre direto.
 
 ### 8. Firewall do Linux
 

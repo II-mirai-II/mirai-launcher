@@ -16,6 +16,7 @@ import type {
   PackManifest,
   PackSyncResult,
   ProgressEvent,
+  ServerAccess,
   SessionStatus,
   SessionTestResult,
   SkinInfo,
@@ -94,7 +95,12 @@ export interface IpcInvokeMap {
   'session:verify': { req: void; res: void }
   'session:discover': { req: { enabled: boolean }; res: void }
 
-  'game:launch': { req: { instanceId: string; joinServer?: string }; res: void }
+  /** null = o jogo abriu. Com checkAccess, devolve a liberação que falta na whitelist e não abre. */
+  'game:launch': { req: { instanceId: string; joinServer?: string; checkAccess?: boolean }; res: ServerAccess | null }
+  /** Pergunta de novo se o jogador já foi liberado no servidor. */
+  'game:access': { req: void; res: ServerAccess }
+  /** Pisca o launcher na barra de tarefas, se ele não estiver em foco. */
+  'app:attention': { req: void; res: void }
   'game:stop': { req: void; res: void }
   'game:state': { req: void; res: GameState }
 

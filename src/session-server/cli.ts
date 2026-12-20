@@ -36,6 +36,8 @@ Uso: node mirai-session-server.cjs --public-host <host-ou-ip> [opções]
   --password <s>      Senha exigida para registrar jogadores
   --name <s>          Nome exibido (padrão "Mirai Session")
   --data <dir>        Pasta de dados (padrão ./mirai-session-data)
+  --minecraft <dir>   Pasta do servidor Minecraft nesta máquina. Com ela, o launcher avisa quem ainda não está na
+                      whitelist antes de abrir o jogo, e o nick vai para pedidos-liberacao.txt, na pasta de dados
 `)
 }
 
@@ -65,7 +67,8 @@ async function main(): Promise<void> {
     publicHost: args['public-host'],
     publicPort,
     password: args.password,
-    serverName: args.name
+    serverName: args.name,
+    minecraftDir: args.minecraft ? resolve(args.minecraft) : undefined
   })
   const { port: boundPort } = await server.start()
   const apiRoot = `http://${args['public-host']}:${publicPort ?? boundPort}`

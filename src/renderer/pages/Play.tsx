@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isPresetModpack, PRESET } from '@shared/preset'
+import type { ServerAccess } from '@shared/types'
+import { AccessDialog } from '../components/AccessDialog'
 import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress, Toggle } from '../components/ui'
 import { useT } from '../i18n'
 import { attempt, useStore } from '../store'
@@ -28,6 +30,8 @@ export function Play() {
   const logRef = useRef<HTMLPreElement>(null)
   const stick = useRef(true)
   const [checkingPack, setCheckingPack] = useState(false)
+  /** Só falta a liberação na whitelist: a janela de espera está aberta. */
+  const [access, setAccess] = useState<ServerAccess | null>(null)
 
   const active = instances.find((i) => i.id === config.activeInstanceId)
 
@@ -68,7 +72,9 @@ export function Play() {
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
   }
 
-  const play = async (): Promise<void> => {
+  /** `offline`: abre no menu do jogo, sem entrar no servidor nem conferir a whitelist. */
+  const play = async ({ offline = false } = {}): Promise<void> => {
+    setAccess(null)
     // Pack do grupo: confere no GitHub na hora de abrir (o launcher pode estar aberto há horas e o servidor já ter
     // mudado de versão). Versão nova: atualiza antes. Sem resposta: abre com o que está instalado, avisando.
     if (onPack) {
@@ -90,7 +96,12 @@ export function Play() {
     // Depois de instalar, a instância ativa passa a ser a do modpack.
     const target = useStore.getState().config?.activeInstanceId
     if (!target) return
-    await attempt(() => window.mirai.invoke('game:launch', { instanceId: target, joinServer }))
+    const missing = await attempt(() =>
+      window.mirai.invoke('game:launch', { instanceId: target, joinServer: offline ? undefined : joinServer, checkAccess: groupServer !== null && !offline })
+    )
+    if (!missing) return
+    useStore.setState((s) => ({ tasks: { ...s.tasks, launch: undefined } })) // sem "Concluído": o jogo não abriu
+    setAccess(missing)
   }
 
   const install = async (): Promise<void> => {
@@ -102,6 +113,17 @@ export function Play() {
   return (
     <div>
       <PageHeader title={t('nav.play')} description={t('play.description')} />
+
+      {access && (
+        <AccessDialog
+          nick={config.nickname}
+          access={access}
+          onPlay={() => void play()}
+          onUseNick={(nickname) => void saveConfig({ nickname }).then((saved) => (saved ? play() : undefined))}
+          onOpenAnyway={() => void play({ offline: true })}
+          onClose={() => setAccess(null)}
+        />
+      )}
 
       {javaReady && java.length === 0 && !onPack && (
         <Banner
@@ -179,7 +201,7 @@ export function Play() {
                   {t('play.stopGame')}
                 </Button>
               ) : packAction ? (
-                <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={play} busy={syncing || launching || checkingPack} disabled={game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 rounded-xl px-10 text-base" onClick={() => void play()} busy={syncing || launching || checkingPack} disabled={game.running || installing}>
                   {packAction === 'install' ? t('play.installAndPlay') : t('play.updateAndPlay')}
                 </Button>
               ) : active && !active.installed ? (
@@ -187,7 +209,7 @@ export function Play() {
                   {t('java.installShort')}
                 </Button>
               ) : (
-                <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={play} busy={launching || syncing || checkingPack} disabled={!active || game.running || installing}>
+                <Button variant="primary" data-sfx="play" className="h-14 min-w-48 rounded-xl px-12 text-lg" onClick={() => void play()} busy={launching || syncing || checkingPack} disabled={!active || game.running || installing}>
                   {t('nav.play')}
                 </Button>
               )}
