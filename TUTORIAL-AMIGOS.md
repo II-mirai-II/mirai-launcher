@@ -17,7 +17,7 @@ Quem já jogava no servidor antigo não precisa refazer nada aqui: o convite con
 
 1. Instale o **Mirai Launcher** que eu te mandei (`Mirai-Launcher-Setup-x.y.z.exe`), ou baixe a última versão em <https://github.com/II-mirai-II/mirai-launcher/releases/latest>. Se você já tem o launcher, instale por cima: nada se perde. Daqui em diante ele se atualiza sozinho.
    Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
-2. Abra o launcher, escolha seu **nick** e clique em **Começar**.
+2. Abra o launcher, escolha seu **nick** e clique em **Começar**. Se quiser, já escolha ali mesmo a skin e a capa, na **Galeria de skins** e na **Galeria de capas**.
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.
 4. Clique em **Jogar**. O jogo abre e já entra no servidor.
 
@@ -25,11 +25,11 @@ Não tem senha: o convite do Tailscale já é o seu acesso.
 
 ## Skin e capa (opcional)
 
-No launcher, aba **Personalizar**:
+Na tela de boas-vindas (a primeira vez que o launcher abre) ou depois, em **Personalizar**:
 
 - **Galeria de skins** e **Galeria de capas:** escolha uma da comunidade do SkinMC sem sair do launcher. Escolha um tema (Cavaleiros, Anime, Dragões...) ou busque pelo nome; em inglês acha mais (ex.: "dragon"). Clique para ver no boneco e depois em **Usar**.
-- **Arquivo seu:** clique em *Escolher arquivo...* ou arraste o PNG para o card. Skin: PNG de 64×64. Capa: PNG de 64×32.
-- **Usadas recentemente:** as últimas que você usou ficam ali embaixo para voltar com um clique.
+- **Arquivo seu:** clique em *Escolher arquivo...* ou, em Personalizar, arraste o PNG para o card. Skin: PNG de 64×64. Capa: PNG de 64×32.
+- **Usadas recentemente** (só em Personalizar): as últimas que você usou ficam ali embaixo para voltar com um clique.
 
 Elas aparecem para todos na próxima vez que você abrir o jogo.
 

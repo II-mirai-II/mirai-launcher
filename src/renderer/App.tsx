@@ -26,12 +26,13 @@ const PAGES: Record<Exclude<Page, 'home'>, () => ReactNode> = {
   credits: () => <Credits />
 }
 
-function Toasts() {
+/** Avisos no canto de baixo: à direita; nas boas-vindas, à esquerda, para não cobrir o botão Começar. */
+function Toasts({ side }: { side: 'left' | 'right' }) {
   const toasts = useStore((s) => s.toasts)
   const dismiss = useStore((s) => s.dismissToast)
   const tones = { ok: 'before:bg-ok', error: 'before:bg-danger', info: 'before:bg-accent' }
   return (
-    <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex w-96 max-w-[90vw] flex-col gap-2">
+    <div className={`pointer-events-none fixed ${side === 'left' ? 'left-5' : 'right-5'} bottom-5 z-50 flex w-96 max-w-[90vw] flex-col gap-2`}>
       {toasts.map((t) => (
         <button
           key={t.id}
@@ -128,7 +129,7 @@ export function App() {
         </main>
       )}
       {!updating && <UpdateBar />}
-      <Toasts />
+      <Toasts side={onboarded ? 'right' : 'left'} />
     </div>
   )
 }

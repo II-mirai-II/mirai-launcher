@@ -6,7 +6,7 @@
  *   SMOKE_DIR=<dados> SHOTS_DIR=<saida> electron out/main/ui-smoke.js
  *
  * Opcionais: SMOKE_LANG=en roda a interface em inglês (padrão: o idioma salvo, português na primeira vez);
- * SMOKE_GALLERY=1 percorre a galeria do SkinMC (usa a internet); SMOKE_PERF=1 mede os
+ * SMOKE_GALLERY=1 percorre a galeria do SkinMC nas boas-vindas e em Personalizar (usa a internet); SMOKE_PERF=1 mede os
  * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log; SMOKE_UPDATE=1 mostra cada
  * estado da atualização do launcher (estados falsos: nada é baixado nem instalado).
  */
@@ -104,6 +104,104 @@ async function galleryFlow(win: BrowserWindow, clickButton: (label: string) => P
   await waitFor(win, `${hasButton('Usar esta')}`, 'prévia do histórico')
   await clickButton('Descartar')
   say('ok: galeria completa')
+}
+
+/**
+ * Galeria nas boas-vindas (SMOKE_GALLERY=1): o site fora do ar não trava a tela, usar uma skin volta ao
+ * formulário com o nick digitado, e fechar sem usar (mesmo com um download no meio) não muda nada.
+ */
+async function welcomeGalleryFlow(win: BrowserWindow, clickButton: (label: string) => Promise<unknown>): Promise<void> {
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const shot = async (name: string): Promise<void> => {
+    await wait(700)
+    writeFileSync(join(shots!, `0${name}.png`), (await win.webContents.capturePage()).toPNG())
+    say(`ok: ${name}`)
+  }
+  const thumbs = `document.querySelectorAll('[data-gallery-item] img').length`
+  const hasButton = (key: MessageKey): string => `[...document.querySelectorAll('button')].some((b) => b.textContent.trim().startsWith(${JSON.stringify(L(key))}))`
+  const inForm = hasButton('welcome.start')
+  const nick = `document.querySelector('input[maxlength="16"]')?.value`
+  const saved = (kind: 'skin' | 'cape'): Promise<string | null> => js(`window.mirai.invoke('${kind}:get').then((i) => i.dataUrl)`)
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(`boas-vindas: ${what}`)
+  }
+  const backToForm = async (what: string): Promise<void> => {
+    await waitFor(win, inForm, what)
+    check((await js(nick)) === 'TesteNick', `o nick se perdeu (${what})`)
+  }
+
+  const fold = await js<string>(`(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(L('welcome.start'))})).getBoundingClientRect()
+    return 'Começar termina em y=' + Math.round(b.bottom) + ' de ' + innerHeight
+  })()`)
+  say(fold)
+
+  await js(`(() => {
+    const input = document.querySelector('input[maxlength="16"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'TesteNick')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+
+  // Site fora do ar: aviso na galeria e a volta ao formulário.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+  await clickButton(L('customize.skinGallery'))
+  await waitFor(win, hasButton('gallery.openSkinmc'), 'aviso de site fora do ar')
+  await shot('b-BoasVindas-sem-site')
+  await clickButton(L('gallery.close'))
+  await backToForm('voltar com o site fora do ar')
+  globalThis.fetch = realFetch
+
+  // Skin: prévia, usar, e o formulário de volta com a skin gravada.
+  await clickButton(L('customize.skinGallery'))
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas de skins nas boas-vindas')
+  await waitFor(win, `[...document.querySelectorAll('[data-gallery-item] img')].slice(0, 6).every((i) => i.complete && i.naturalWidth > 0)`, 'imagens das miniaturas', 30_000)
+  await shot('c-BoasVindas-galeria')
+  for (let i = 0; i < 6 && !(await js(hasButton('customize.useSkin'))); i++) {
+    await js(`document.querySelectorAll('[data-gallery-item]')[${i}].click()`)
+    await waitFor(win, hasButton('customize.useSkin'), 'prévia da skin', 15_000).catch(() => say(`item ${i} sem prévia (download trancado?)`))
+  }
+  check((await saved('skin')) === null, 'a prévia gravou a skin antes do Usar')
+  await shot('d-BoasVindas-previa')
+  await clickButton(L('customize.useSkin'))
+  await backToForm('usar a skin')
+  check((await saved('skin')) !== null, 'a skin usada não foi gravada')
+  await shot('e-BoasVindas-com-skin')
+
+  // Capa: fechar com o download no meio e fechar com a prévia aberta não gravam nem deixam prévia para trás.
+  const capeBefore = await saved('cape')
+  await clickButton(L('customize.capeGallery'))
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas de capas nas boas-vindas')
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    await wait(1500)
+    return realFetch(...args)
+  }) as typeof fetch
+  await js(`document.querySelectorAll('[data-gallery-item]')[0].click()`)
+  await clickButton(L('gallery.close'))
+  await backToForm('fechar com o download no meio')
+  await wait(4000)
+  globalThis.fetch = realFetch
+  await clickButton(L('customize.capeGallery'))
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas de capas de novo')
+  check(!(await js(hasButton('customize.useCape'))), 'a prévia atrasada apareceu')
+  await js(`document.querySelectorAll('[data-gallery-item]')[1].click()`)
+  await waitFor(win, hasButton('customize.useCape'), 'prévia da capa nas boas-vindas')
+  await shot('f-BoasVindas-previa-capa')
+  await clickButton(L('gallery.close'))
+  await backToForm('fechar com a prévia aberta')
+  check((await saved('cape')) === capeBefore, 'fechar sem usar mudou a capa')
+
+  // Janela no menor tamanho permitido.
+  win.setSize(900, 600)
+  await shot('g-BoasVindas-minima')
+  await clickButton(L('customize.skinGallery'))
+  await waitFor(win, `${thumbs} >= 18`, 'miniaturas na janela mínima')
+  await shot('h-BoasVindas-galeria-minima')
+  await clickButton(L('gallery.close'))
+  await backToForm('fechar na janela mínima')
+  win.setSize(1120, 740)
+  await wait(500)
+  say('ok: galeria das boas-vindas completa')
 }
 
 /**
@@ -216,6 +314,15 @@ void app.whenReady().then(async () => {
     say(`interface pronta em ${Date.now() - t0} ms`)
     await wait(1500)
 
+    const clickButton = (label: string): Promise<unknown> =>
+      win.webContents.executeJavaScript(`
+        (() => {
+          const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))
+          if (!btn) throw new Error('botão não encontrado: ' + ${JSON.stringify(label)})
+          btn.click()
+        })()
+      `)
+
     // A primeira abertura mostra as boas-vindas: registra a tela e segue pelo botão de pular.
     const welcome = await win.webContents.executeJavaScript(`
       (() => {
@@ -226,6 +333,7 @@ void app.whenReady().then(async () => {
     if (welcome) {
       writeFileSync(join(shots, '0-BoasVindas.png'), (await win.webContents.capturePage()).toPNG())
       say('ok: Boas-vindas')
+      if (process.env.SMOKE_GALLERY === '1') await welcomeGalleryFlow(win, clickButton)
       await win.webContents.executeJavaScript(`
         [...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(L('welcome.skip'))})).click()
       `)
@@ -237,15 +345,6 @@ void app.whenReady().then(async () => {
     writeFileSync(join(shots, '00-Inicio.png'), (await win.webContents.capturePage()).toPNG())
     say('ok: Início')
     if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
-
-    const clickButton = (label: string): Promise<unknown> =>
-      win.webContents.executeJavaScript(`
-        (() => {
-          const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))
-          if (!btn) throw new Error('botão não encontrado: ' + ${JSON.stringify(label)})
-          btn.click()
-        })()
-      `)
 
     for (const [index, label] of PAGES.entries()) {
       if (index > 0) {

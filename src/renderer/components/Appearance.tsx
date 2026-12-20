@@ -153,17 +153,18 @@ export function ModelPicker({ model, onChange }: { model: SkinModel; onChange: (
   )
 }
 
-/** Linha "Escolher arquivo / Remover" de uma textura. */
-export function TextureActions({ has, onPick, onRemove, removeLabel }: { has: boolean; onPick: () => void; onRemove: () => void; removeLabel: string }) {
+/** Linha "Galeria / Escolher arquivo / Remover" da skin, nas boas-vindas. */
+export function SkinActions({ has, onGallery, onPick, onRemove }: { has: boolean; onGallery: () => void; onPick: () => void; onRemove: () => void }) {
   const t = useT()
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant={has ? 'secondary' : 'primary'} onClick={onPick}>
-        {has ? t('appearance.changeFile') : t('appearance.chooseFile')}
+      <Button variant="primary" onClick={onGallery}>
+        {t('customize.skinGallery')}
       </Button>
+      <Button onClick={onPick}>{has ? t('customize.replaceWithFile') : t('appearance.chooseFile')}</Button>
       {has && (
         <Button variant="ghost" onClick={onRemove}>
-          {removeLabel}
+          {t('appearance.removeSkin')}
         </Button>
       )}
     </div>
