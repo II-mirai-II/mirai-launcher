@@ -46,6 +46,8 @@ export interface AppConfig {
   trayWhilePlaying: boolean
   /** Sem capa própria, usa a capa do Mirai (no jogo e na pré-visualização). */
   miraiCape: boolean
+  /** Mostra no perfil do Discord o que o jogador está fazendo (Rich Presence). */
+  discordPresence: boolean
   /** Volume dos sons da interface, de 0 (mudo) a 1. */
   uiVolume: number
   /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, processador, RAM e monitor. */

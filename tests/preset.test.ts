@@ -25,6 +25,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     joinOnPlay: true,
     trayWhilePlaying: true,
     miraiCape: true,
+    discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
     ...overrides

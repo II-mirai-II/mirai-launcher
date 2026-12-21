@@ -34,6 +34,7 @@ function defaultConfig(): AppConfig {
     joinOnPlay: true,
     trayWhilePlaying: true,
     miraiCape: true,
+    discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
     language: DEFAULT_LANGUAGE
@@ -143,6 +144,7 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.joinOnPlay !== undefined) next.joinOnPlay = Boolean(patch.joinOnPlay)
   if (patch.trayWhilePlaying !== undefined) next.trayWhilePlaying = Boolean(patch.trayWhilePlaying)
   if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
+  if (patch.discordPresence !== undefined) next.discordPresence = Boolean(patch.discordPresence)
   if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
   if (patch.gpuBenchmark === null) next.gpuBenchmark = null
   else if (

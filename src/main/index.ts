@@ -1,6 +1,7 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'node:path'
 import { loadConfig } from './config'
+import { startDiscordPresence } from './discord'
 import { registerIpc } from './ipc'
 import { stopGame } from './launch'
 import { shutdownSession } from './session'
@@ -97,6 +98,7 @@ if (!gotLock) {
     registerIpc()
     startUpdater()
     setupTray(createWindow())
+    startDiscordPresence()
     // Voltou para o launcher (ou ele saiu da bandeja) depois de horas: confere de novo se há versão nova.
     app.on('browser-window-focus', () => recheckIfStale())
     app.on('activate', () => {

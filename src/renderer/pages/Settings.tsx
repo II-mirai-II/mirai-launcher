@@ -239,6 +239,14 @@ export function Settings() {
             label={t('settings.tray')}
           />
           <p className="mt-2 text-xs text-muted">{t('settings.trayHint')}</p>
+          <div className="mt-3">
+            <Toggle
+              checked={config.discordPresence}
+              onChange={(v) => void saveConfig({ discordPresence: v })}
+              label={t('settings.discord')}
+            />
+          </div>
+          <p className="mt-2 text-xs text-muted">{t('settings.discordHint')}</p>
         </Card>
 
         <SoundCard />
