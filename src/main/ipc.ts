@@ -10,7 +10,8 @@ import { createDedicatedServer } from './dedicated'
 import { errorMessage, runTask } from './events'
 import { createInstance, deleteInstance, findInstance, getInstance, listInstances } from './instances'
 import { installJava, listJavaRuntimes } from './java'
-import { gameState, isGameRunning, launchGame, stopGame } from './launch'
+import { gameState, isGameBusy, isGameRunning, launchGame, stopGame } from './launch'
+import { checkDisplay, dismissDisplayNotice, requestDisplayRestore } from './display'
 import { graphicsStatus, requestGraphicsRestore } from './graphics'
 import { checkPack, generatePack, readLocalManifest, readPackState, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
@@ -156,7 +157,10 @@ const handlers: Handlers = {
   },
   'graphics:restore': async () => {
     const { dir, state } = await activePack()
-    if (dir) await requestGraphicsRestore(dir)
+    if (dir) {
+      await requestGraphicsRestore(dir)
+      await requestDisplayRestore(dir)
+    }
     return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
   },
   'graphics:benchmark': async ({ gpu, score }) => {
@@ -164,6 +168,9 @@ const handlers: Handlers = {
     const { dir, state } = await activePack()
     return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
   },
+
+  'display:check': async () => checkDisplay((await activePack()).dir, isGameBusy),
+  'display:dismiss': ({ id }) => dismissDisplayNotice(id),
 
   'dedicated:create': (req) => createDedicatedServer(req),
   'dialog:pickDir': async ({ title }) => {

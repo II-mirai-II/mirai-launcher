@@ -37,6 +37,7 @@ function defaultConfig(): AppConfig {
     discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
+    displayNoticesSeen: [],
     language: DEFAULT_LANGUAGE
   }
 }
@@ -100,6 +101,7 @@ export async function loadConfig(): Promise<AppConfig> {
     !stored
   )
   if (!isLanguage(cached.language)) cached.language = DEFAULT_LANGUAGE
+  if (!Array.isArray(cached.displayNoticesSeen)) cached.displayNoticesSeen = []
   // Launchers até a 2.3 gravavam a faixa (forte, fraco...): vira o nível equivalente.
   cached.graphicsTier = normalizeGraphicsChoice(cached.graphicsTier)
   setActiveLanguage(cached.language)
@@ -156,6 +158,7 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   ) {
     next.gpuBenchmark = { gpu: patch.gpuBenchmark.gpu, score: Math.min(2000, Math.max(1, Math.round(patch.gpuBenchmark.score))), at: Date.now() }
   }
+  if (Array.isArray(patch.displayNoticesSeen)) next.displayNoticesSeen = patch.displayNoticesSeen.filter((id) => typeof id === 'string' && id.length <= 100).slice(-20)
   if (isLanguage(patch.language)) next.language = patch.language
   if (typeof patch.uiVolume === 'number' && Number.isFinite(patch.uiVolume)) next.uiVolume = Math.min(1, Math.max(0, patch.uiVolume))
 

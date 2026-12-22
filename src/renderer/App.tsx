@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Backdrop } from './components/Backdrop'
+import { DisplayNotice } from './components/DisplayNotice'
 import { PackUpdateScreen, StartupScreen, UpdateBar, UpdateScreen } from './components/UpdateScreen'
 import { Credits } from './pages/Credits'
 import { Customize } from './pages/Customize'
@@ -65,6 +66,13 @@ export function App() {
     return phase === 'downloading' || (phase === 'ready' && s.update?.installIssue !== undefined)
   })
   const packUpdating = useStore((s) => s.packStartup)
+  const displayNotice = useStore((s) => s.displayNotice)
+  const closeDisplayNotice = useStore((s) => s.closeDisplayNotice)
+  const checkDisplay = useStore((s) => s.checkDisplay)
+  const gameRunning = useStore((s) => s.game.running)
+  const packBusy = useStore((s) => s.tasks.modpack !== undefined && !s.tasks.modpack.done)
+  /** O menu está livre: sem atualização, boas-vindas, jogo aberto nem modpack sendo baixado. */
+  const idle = ready && !updating && !packUpdating && onboarded && !gameRunning && !packBusy
 
   useEffect(() => {
     installUiSounds()
@@ -97,6 +105,16 @@ export function App() {
     return () => clearTimeout(timer)
   }, [ready, updating, packUpdating])
 
+  // Monitor (Hz, G-Sync, FreeSync): confere quando o menu fica livre (na abertura, depois de instalar o modpack, ao
+  // fechar o jogo) e quando o jogador volta para a janela, que é o caminho de quem foi ligar o G-Sync.
+  useEffect(() => {
+    if (!idle) return
+    void checkDisplay(true)
+    const onFocus = (): void => void checkDisplay()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [idle, checkDisplay])
+
   // Esc volta ao menu, como no jogo.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -110,25 +128,31 @@ export function App() {
 
   if (!ready) return <StartupScreen />
 
+  const modal = idle && page === 'home' ? displayNotice : null
+
   return (
     <div className="relative h-full">
-      <Backdrop quiet={!onboarded ? false : page !== 'home'} />
-      {updating ? (
-        <UpdateScreen />
-      ) : packUpdating ? (
-        <PackUpdateScreen />
-      ) : !onboarded ? (
-        <Welcome />
-      ) : page === 'home' ? (
-        <div key="home" className="animate-page h-full">
-          <Home />
-        </div>
-      ) : (
-        <main key={page} className="animate-page h-full overflow-y-auto px-10 pt-7 pb-12">
-          <div className="mx-auto max-w-5xl">{PAGES[page]()}</div>
-        </main>
-      )}
-      {!updating && <UpdateBar />}
+      {/* Com o aviso aberto, o teclado também não alcança o que está atrás dele. */}
+      <div className="h-full" inert={modal !== null}>
+        <Backdrop quiet={!onboarded ? false : page !== 'home'} />
+        {updating ? (
+          <UpdateScreen />
+        ) : packUpdating ? (
+          <PackUpdateScreen />
+        ) : !onboarded ? (
+          <Welcome />
+        ) : page === 'home' ? (
+          <div key="home" className="animate-page h-full">
+            <Home />
+          </div>
+        ) : (
+          <main key={page} className="animate-page h-full overflow-y-auto px-10 pt-7 pb-12">
+            <div className="mx-auto max-w-5xl">{PAGES[page]()}</div>
+          </main>
+        )}
+        {!updating && <UpdateBar />}
+      </div>
+      {modal && <DisplayNotice notice={modal} onClose={closeDisplayNotice} />}
       <Toasts side={onboarded ? 'right' : 'left'} />
     </div>
   )

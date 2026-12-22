@@ -28,6 +28,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
+    displayNoticesSeen: [],
     ...overrides
   }
 }

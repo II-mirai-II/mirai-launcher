@@ -53,6 +53,12 @@ Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader
 
 - **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e *Configurações* tem o botão para medir de novo.
 - **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Monitor de 120 Hz ou mais ganha um pouco de folga para FPS alto.
+- **Limite de FPS:** depende dos Hz do monitor e do G-Sync ou FreeSync. A regra fica em `src/shared/display.ts`, o que foi aplicado fica em `instância/.mirai-display.json`, e a linha do monitor em *Configurações › Gráficos* mostra se ele está ligado.
+  - **Abaixo de 120 Hz:** o dobro dos Hz (60 Hz → 120 FPS). Passar disso só gasta placa, e limitar nos próprios Hz aumentaria o atraso. Vale uma vez por cima do que o jogador tinha; depois, o que ele mudar fica.
+  - **120 Hz ou mais, com G-Sync ou FreeSync ligado:** um pouco abaixo dos Hz (144 Hz → 140 FPS), fila de 1 quadro no Sodium e tela cheia quando a tecnologia só funciona assim. O launcher ajusta na hora, com o menu aberto, e mostra um aviso que só fecha no X.
+  - **120 Hz ou mais, com ele desligado:** um aviso ensina a ligar e indica falar com o mirai para ter ajuda. O launcher não liga sozinho, por decisão do grupo. Ele percebe quando o jogador volta para a janela e faz o ajuste.
+  - **120 Hz ou mais, sem a tecnologia ou sem resposta do driver:** limite no dobro dos Hz, que em 144 Hz já é "sem limite". Não troca um limite que o jogador escolheu, e não aparece aviso.
+  - A leitura é feita no driver da NVIDIA (NVAPI) ou da AMD (ADL), por `src/main/vrr-probe.ts`, e não muda nada nele. Vídeo Intel não é lido. Só a parte da NVIDIA foi testada num PC de verdade.
 - **Limites:** a VRAM e a RAM limitam o nível. O processador limita a distância de renderização e as entidades, e o shader fica no máximo um nível acima do nível do processador. Notebook também ganha um pouco de folga, porque esquenta e baixa o clock em sessões longas.
 - **Mudanças do jogador:** o launcher grava o que aplicou em `instância/.mirai-graphics.json`. Uma opção que o jogador mudou no jogo fica com ele; as outras seguem o nível. Fixar outro nível reaplica o shader do pack e as opções de vídeo, mas não troca, liga nem desliga um shader que o jogador escolheu. *Restaurar recomendado* volta tudo ao nível.
 - Em *Configurações › Gráficos* aparecem a análise deste PC, o nível escolhido e um seletor para fixar outro nível.
@@ -196,7 +202,7 @@ Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React
 |---|---|
 | `scripts/smoke.ts` | Instala Java 25 e Minecraft + NeoForge de verdade e abre o jogo com o authlib-injector (`SMOKE_STEPS=java25,install,launch`). |
 | `scripts/modpack-smoke.ts` | Gerar manifesto → instalar → atualizar → remover, contra um servidor HTTP local (`MIRAI_RAW_BASE_URL`, hook só para testes). |
-| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). Com `SMOKE_ACCESS=1`, as janelas de liberação na whitelist, contra um servidor de sessão local. |
+| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). Com `SMOKE_ACCESS=1`, as janelas de liberação na whitelist, contra um servidor de sessão local. Com `SMOKE_VRR=1`, os avisos de G-Sync e FreeSync (precisa de um monitor de 120 Hz ou mais). |
 | `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* (com as linhas de status) → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
 
 Use um `SMOKE_DIR` curto: caminhos acima de 260 caracteres quebram o carregamento das DLLs do LWJGL no Windows. Lembre de remover `ELECTRON_RUN_AS_NODE` do ambiente (veja acima).

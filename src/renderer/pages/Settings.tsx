@@ -128,7 +128,10 @@ function GraphicsCard() {
               {hw && <li>{t('settings.cpuLine', { cpu: hw.cpu || '?', score: detected.scores.cpu })}</li>}
               {hw && <li>{t('settings.ramThreads', { ram: (hw.ramMb / 1024).toFixed(0), threads: hw.threads })}</li>}
               {hw?.display && (
-                <li>{t('settings.displayLine', { res: `${hw.display.width}×${hw.display.height}`, hz: hw.display.refreshHz })}</li>
+                <li>
+                  {t('settings.displayLine', { res: `${hw.display.width}×${hw.display.height}`, hz: hw.display.refreshHz })}
+                  {hw.vrr && ` · ${t(hw.vrr.on ? 'settings.vrrOn' : 'settings.vrrOff', { tech: hw.vrr.tech === 'gsync' ? 'G-Sync' : 'FreeSync' })}`}
+                </li>
               )}
               <li>{t('settings.budget', { budget: detected.scores.budget })}</li>
               {detected.detailPreset !== detected.preset && <li>{t('settings.detailCap', { preset: label(detected.detailPreset) })}</li>}

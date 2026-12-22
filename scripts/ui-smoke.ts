@@ -9,7 +9,9 @@
  * SMOKE_GALLERY=1 percorre a galeria do SkinMC nas boas-vindas e em Personalizar (usa a internet); SMOKE_PERF=1 mede os
  * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log; SMOKE_UPDATE=1 mostra cada
  * estado da atualização do launcher (estados falsos: nada é baixado nem instalado); SMOKE_ACCESS=1 percorre as
- * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos).
+ * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos);
+ * SMOKE_VRR=1 mostra os avisos de G-Sync e FreeSync: primeiro com o que este PC responder, depois com respostas falsas
+ * do driver.
  */
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -399,6 +401,98 @@ async function accessFlow(win: BrowserWindow, clickButton: (label: string) => Pr
   }
 }
 
+/** Instância de modpack de mentira, só com os arquivos que o ajuste do monitor lê e grava. */
+async function fakePackInstance(): Promise<string> {
+  const { createInstance } = await import('../src/main/instances')
+  const { updateConfig } = await import('../src/main/config')
+  const { paths } = await import('../src/main/paths')
+  const inst = await createInstance({ id: 'teste-monitor', name: 'Teste do monitor', minecraft: '1.21.1', neoforge: '21.1.268', origin: 'modpack' })
+  await updateConfig({ activeInstanceId: inst.id, displayNoticesSeen: [] })
+  const root = paths.instanceDir(inst.id)
+  mkdirSync(join(root, 'config'), { recursive: true })
+  writeFileSync(join(root, 'options.txt'), 'fullscreen:false\nmaxFps:260\n')
+  writeFileSync(join(root, 'config/sodium-options.json'), JSON.stringify({ advanced: { cpu_render_ahead_limit: 3 } }))
+  return root
+}
+
+/**
+ * Avisos de G-Sync/FreeSync (SMOKE_VRR=1). Precisa de um monitor de 120 Hz ou mais. Confere também que só o X fecha, que
+ * o aviso fechado não volta e que ligar a tecnologia com o launcher aberto troca a recomendação pelo ajuste.
+ */
+async function vrrNotices(win: BrowserWindow, root: string): Promise<void> {
+  const { vrrProbe } = await import('../src/main/vrr')
+  const real = vrrProbe.run
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const open = (kind: 'on' | 'off'): string => `document.querySelector('[data-screen="vrr-${kind}"]')`
+  const x = `document.querySelector('[role="dialog"] button')`
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(`aviso do monitor: ${what}`)
+  }
+  const shot = async (name: string): Promise<void> => {
+    await wait(700)
+    // Logo depois de recarregar, a captura às vezes falha (UnknownVizError): tenta de novo.
+    const image = await win.webContents.capturePage().catch(() => wait(1000).then(() => win.webContents.capturePage()))
+    writeFileSync(join(shots!, `V-${name}.png`), image.toPNG())
+    const fits = await js<boolean>(`(() => { const b = document.querySelector('[role="dialog"] > div'); return b.scrollHeight <= b.clientHeight + 1 })()`)
+    say(`ok: aviso ${name}${fits ? '' : ' (com rolagem)'}`)
+  }
+  const files = (): string => `${readFileSync(join(root, 'options.txt'), 'utf8').trim().replace(/\n/g, ' ')} | ${readFileSync(join(root, 'config/sodium-options.json'), 'utf8').replace(/\s+/g, '')}`
+  const driver = (answer: object): void => void (vrrProbe.run = async () => JSON.stringify(answer))
+  const reload = async (): Promise<void> => {
+    win.webContents.reload()
+    await wait(1500)
+    await waitFor(win, `document.body.textContent.includes(${JSON.stringify(L('home.tagline'))})`, 'menu depois de recarregar', 40_000)
+  }
+
+  say(`driver deste PC: ${(await real()).trim().replace(/"edid":"\w+",?/, '')}`)
+  await waitFor(win, open('on'), 'aviso com a resposta deste PC')
+  await shot('1-este-pc')
+  say(`arquivos: ${files()}`)
+  say(`Configurações: ${await js(`window.mirai.invoke('graphics:status').then((s) => JSON.stringify(s.hardware.vrr))`)}`)
+
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  win.webContents.sendInputEvent({ type: 'mouseDown', x: 30, y: 300, button: 'left', clickCount: 1 })
+  win.webContents.sendInputEvent({ type: 'mouseUp', x: 30, y: 300, button: 'left', clickCount: 1 })
+  await wait(600)
+  check(await js(`Boolean(${open('on')})`), 'fechou sem ser no X')
+  await js(`${x}.click()`)
+  await wait(400)
+  check(!(await js(`Boolean(${open('on')})`)), 'o X não fechou')
+  await reload()
+  await wait(3000)
+  check(!(await js(`Boolean(${open('on')})`)), 'o aviso fechado voltou')
+
+  const nvidia = { pci: 'PCI\\VEN_10DE&DEV_2184', monitor: 'TESTE-NV' }
+  driver({ ...nvidia, nvVrr: 2, nvCaps: 1, nvMode: 0 })
+  await reload()
+  await waitFor(win, open('off'), 'recomendação da NVIDIA')
+  await shot('2-gsync-desligado')
+  win.setSize(900, 600)
+  await shot('2b-gsync-desligado-minima')
+  win.setSize(1120, 740)
+  say(`arquivos: ${files()}`)
+  driver({ ...nvidia, nvVrr: 26, nvCaps: 17, nvMode: 1 })
+  await wait(5500)
+  await js(`window.dispatchEvent(new Event('focus'))`)
+  await waitFor(win, open('on'), 'ajuste ao voltar com o G-Sync ligado')
+  await shot('3-gsync-so-tela-cheia')
+  say(`arquivos: ${files()}`)
+  const [w, h] = win.getSize()
+  win.setSize(900, 600)
+  await shot('4-janela-minima')
+  win.setSize(w, h)
+  await js(`${x}.click()`)
+
+  driver({ pci: 'PCI\\VEN_1002&DEV_73DF', monitor: 'TESTE-AMD', amdCaps: 13, amdState: 0 })
+  await reload()
+  await waitFor(win, open('off'), 'recomendação da AMD')
+  await shot('5-freesync-desligado')
+  await js(`${x}.click()`)
+  vrrProbe.run = real
+  await wait(400)
+}
+
 const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
 const L = (key: MessageKey): string => translate(LANG, key)
 const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
@@ -410,6 +504,7 @@ void app.whenReady().then(async () => {
     await loadConfig()
     if (process.env.SMOKE_LANG) await updateConfig({ language: LANG })
     registerIpc()
+    const packRoot = process.env.SMOKE_VRR === '1' ? await fakePackInstance() : null
 
     const win = new BrowserWindow({
       width: 1120,
@@ -460,6 +555,7 @@ void app.whenReady().then(async () => {
     await wait(800)
     writeFileSync(join(shots, '00-Inicio.png'), (await win.webContents.capturePage()).toPNG())
     say('ok: Início')
+    if (packRoot) await vrrNotices(win, packRoot)
     if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
     if (process.env.SMOKE_ACCESS === '1') {
       await accessFlow(win, clickButton)

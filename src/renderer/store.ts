@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { DisplayNotice } from '@shared/display'
 import type {
   AppConfig,
   AppInfo,
@@ -31,6 +32,11 @@ const MAX_LOG_LINES = 2000
 const STARTUP_PACK_WAIT_MS = 20_000
 /** O modpack é conferido de novo no menu quando a última checagem passa disso (e ao voltar para a janela). */
 const PACK_RECHECK_MS = 30 * 60 * 1000
+/**
+ * Intervalo mínimo entre leituras do monitor ao voltar para a janela. Curto com o G-Sync/FreeSync desligado: é quando o
+ * jogador sai para ligar e volta esperando o launcher perceber.
+ */
+const DISPLAY_RECHECK_MS = { off: 5_000, other: 5 * 60 * 1000 }
 
 interface State {
   ready: boolean
@@ -64,6 +70,11 @@ interface State {
   continueStartup: () => void
   /** O modpack está sendo atualizado na abertura: a tela de atualização do pack fica na frente até terminar. */
   packStartup: boolean
+  /** Aviso de G-Sync/FreeSync no menu; fica até o jogador fechar. */
+  displayNotice: DisplayNotice | null
+  /** Lê o monitor e ajusta o jogo. `force` ignora o intervalo entre leituras. */
+  checkDisplay: (force?: boolean) => Promise<void>
+  closeDisplayNotice: () => void
 
   setPage: (page: Page) => void
   init: () => Promise<void>
@@ -88,6 +99,8 @@ let initialized = false
 let releaseStartup: (() => void) | null = null
 /** Checagem do modpack em andamento: quem pedir de novo espera a mesma. */
 let packInFlight: Promise<PackCheckResult> | null = null
+let displayNextCheck = 0
+let displayChecking = false
 
 function withTimeout<T>(promise: Promise<T>, ms?: number): Promise<T> {
   if (!ms) return promise
@@ -128,6 +141,30 @@ export const useStore = create<State>((set, get) => ({
   updateBlocking: false,
   updateSkipped: false,
   packStartup: false,
+  displayNotice: null,
+
+  checkDisplay: async (force) => {
+    if (displayChecking || (!force && Date.now() < displayNextCheck)) return
+    displayChecking = true
+    try {
+      const { notice, fpsChanged, vrr } = await window.mirai.invoke('display:check')
+      displayNextCheck = Date.now() + (vrr === 'off' ? DISPLAY_RECHECK_MS.off : DISPLAY_RECHECK_MS.other)
+      // Sem aviso novo, o que está aberto fica: só o X fecha. A exceção é o "desligado" depois que o jogador ligou.
+      if (notice) set({ displayNotice: notice })
+      else if (vrr === 'on' && get().displayNotice?.kind === 'off') set({ displayNotice: null })
+      if (fpsChanged) get().notify('info', tNow('display.fpsChanged', fpsChanged))
+    } catch {
+      displayNextCheck = Date.now() + DISPLAY_RECHECK_MS.other // sem o ajuste o jogo abre igual
+    } finally {
+      displayChecking = false
+    }
+  },
+  closeDisplayNotice: () => {
+    const notice = get().displayNotice
+    if (!notice) return
+    set({ displayNotice: null })
+    void window.mirai.invoke('display:dismiss', { id: notice.id }).catch(() => undefined)
+  },
 
   skipUpdate: () => {
     set({ updateSkipped: true })

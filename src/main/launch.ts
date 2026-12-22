@@ -11,6 +11,7 @@ import type { Language } from '@shared/i18n'
 import type { GameState, ServerAccess } from '@shared/types'
 import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
+import { applyDisplay } from './display'
 import { emit, runTask } from './events'
 import { applyClientDefaults } from './graphics'
 import { applyKeybinds } from './keybinds'
@@ -35,6 +36,11 @@ export function gameState(): GameState {
 
 export function isGameRunning(): boolean {
   return current !== null
+}
+
+/** Aberto ou abrindo: os arquivos da instância são do jogo. */
+export function isGameBusy(): boolean {
+  return current !== null || launching
 }
 
 function log(line: string, stream: 'stdout' | 'stderr' | 'launcher' = 'launcher'): void {
@@ -129,6 +135,7 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       const packState = await readPackState(gamePath)
       if (packState?.client) {
         progress('graphics', t('progress.graphics'))
+        await applyDisplay(gamePath, log)
         await applyClientDefaults({
           instanceDir: gamePath,
           state: packState,
