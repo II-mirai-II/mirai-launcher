@@ -8,7 +8,7 @@ O launcher e o modpack são projetos separados. O modpack mora em [II-mirai-II/s
 
 ## Baixar
 
-Instalador: **[Releases › última versão](https://github.com/II-mirai-II/mirai-launcher/releases/latest)** (`Mirai-Launcher-Setup-x.y.z.exe`). Precisa de Windows 10 ou 11 de 64 bits. Depois de instalado, ele se atualiza sozinho.
+Instalador, sempre a última versão: **[Mirai-Launcher-Setup.exe](https://github.com/II-mirai-II/mirai-launcher/releases/latest/download/Mirai-Launcher-Setup.exe)** (link fixo; cada Release leva essa cópia ao lado do `Mirai-Launcher-Setup-x.y.z.exe`). Precisa de Windows 10 ou 11 de 64 bits. Depois de instalado, ele se atualiza sozinho.
 
 Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
 

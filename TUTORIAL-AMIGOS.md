@@ -15,7 +15,7 @@ Quem já jogava no servidor antigo não precisa refazer nada aqui: o convite con
 
 ## 2. Launcher
 
-1. Instale o **Mirai Launcher** que eu te mandei (`Mirai-Launcher-Setup-x.y.z.exe`), ou baixe a última versão em <https://github.com/II-mirai-II/mirai-launcher/releases/latest>. Se você já tem o launcher, instale por cima: nada se perde. Daqui em diante ele se atualiza sozinho.
+1. Baixe e instale o **Mirai Launcher**: <https://github.com/II-mirai-II/mirai-launcher/releases/latest/download/Mirai-Launcher-Setup.exe> (o link entrega sempre a versão mais nova). Se você já tem o launcher, instale por cima: nada se perde. Daqui em diante ele se atualiza sozinho.
    Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
 2. Abra o launcher, escolha seu **nick** e clique em **Começar**. Se quiser, já escolha ali mesmo a skin e a capa, na **Galeria de skins** e na **Galeria de capas**.
 3. Espere a instalação: o Java e o modpack baixam sozinhos. Na primeira vez demora alguns minutos.
