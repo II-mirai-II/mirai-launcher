@@ -83,7 +83,7 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 
   | Dia | Online |
   |---|---|
-  | Todos os dias | 09:00 até 03:30 da madrugada |
+  | Todos os dias | 08:00 até 04:00 da madrugada |
 
   Ele avisa no chat 5 minutos antes de fechar.
 - **Morrer não derruba seus itens**, mas o renascimento tem preço: aparece a tela **Dívida de Alma** com 2 pilhas do seu inventário, sorteadas, e você escolhe qual delas perde (inteira). Cada tipo de item conta uma vez só no sorteio: carregar 20 pilhas de pedregulho não protege o seu diamante. O botão **Renascer** sorteia uma por você. O chat avisa o que cada um pagou. **Nunca entram no sorteio:** mochilas, caixas de shulker, qualquer item com outros itens dentro, netherite (detritos ancestrais, lingote e equipamentos), élitro, maça, XP Tome, Pedra de Teletransporte, aeronaves, foguetes e alguns itens raros (estrela do Nether, sinalizador, totem, maçã dourada encantada...).
