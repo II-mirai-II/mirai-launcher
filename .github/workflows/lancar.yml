@@ -1,0 +1,66 @@
+# Lança uma versão preparada do launcher de madrugada, sem nenhum PC ligado. É o par do lancar.yml do survival-plus.
+#
+# Como preparar: a versão vai pronta para a branch "fila" (em cima da main) e o Release fica como RASCUNHO, com os
+# quatro arquivos. Entre 4h e 7h50 (horário de Brasília) esta tarefa leva a main até a fila e publica o Release.
+# Para desistir: apague a branch "fila".
+name: Lançar no fechamento
+
+on:
+  schedule:
+    # Horário UTC. Um pouco antes do pack: a ordem de lançamento é launcher, depois pack.
+    - cron: '3,13,23,33,43,53 7-9 * * *'
+    - cron: '3,13,23,33 10 * * *'
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'conferir (não publica) ou publicar (agora, mesmo fora do horário)'
+        type: choice
+        options: [conferir, publicar]
+        default: conferir
+
+permissions:
+  contents: write
+
+concurrency: lancar
+
+jobs:
+  lancar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MODO: ${{ github.event_name == 'schedule' && 'agendado' || inputs.modo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Lançar
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify origin/fila >/dev/null; then echo "Nada na fila."; exit 0; fi
+          FILA=$(git rev-parse origin/fila)
+          git merge-base --is-ancestor origin/main "$FILA" || { echo "::error::A fila não está em cima da main: refaça a fila."; exit 1; }
+          VERSAO=$(git show "$FILA:package.json" | jq -r .version)
+          TAG="v$VERSAO"
+          gh release download "$TAG" -D /tmp/launcher
+          cd /tmp/launcher
+          EXE="Mirai-Launcher-Setup-$VERSAO.exe"
+          for ARQ in "$EXE" "$EXE.blockmap" latest.yml Mirai-Launcher-Setup.exe; do
+            [ -s "$ARQ" ] || { echo "::error::O Release $TAG não tem $ARQ."; exit 1; }
+          done
+          # O latest.yml precisa descrever este instalador, e a cópia de nome fixo precisa ser idêntica.
+          grep -q "^version: $VERSAO$" latest.yml && grep -qF "$(openssl dgst -sha512 -binary "$EXE" | base64 -w0)" latest.yml || { echo "::error::O latest.yml não é deste instalador."; exit 1; }
+          cmp "$EXE" Mirai-Launcher-Setup.exe
+          cd - >/dev/null
+          echo "Pronto para lançar: Mirai Launcher $VERSAO ($FILA)"
+          if [ "$MODO" = conferir ]; then exit 0; fi
+          if [ "$MODO" = agendado ]; then
+            HORA=$(TZ=America/Sao_Paulo date +%H%M)
+            if [ "$HORA" -lt 0400 ] || [ "$HORA" -gt 0750 ]; then echo "Fora do horário ($HORA): fica para a próxima."; exit 0; fi
+          fi
+          git push origin "$FILA:refs/heads/main"
+          gh release edit "$TAG" --draft=false --latest --target "$FILA"
+          git push origin --delete fila
+          echo "Lançado: Mirai Launcher $VERSAO"
