@@ -165,7 +165,15 @@ describe('preset do PC', () => {
   })
 
   it('monitor rápido e bateria tiram uma folga', () => {
-    expect(presetOf([gpu('NVIDIA GeForce GTX 1660', 6)], { display: { width: 1920, height: 1080, refreshHz: 144 } })).toBe('baixo')
+    const at144 = { display: { width: 1920, height: 1080, refreshHz: 144 } }
+    // Medido: a GTX 1660 segura o LOW (médio) a 140 FPS. Quem tem placa mais fraca desce um nível.
+    expect(presetOf([gpu('NVIDIA GeForce GTX 1660', 6)], at144)).toBe('medio')
+    expect(presetOf([gpu('NVIDIA GeForce RTX 3060', 12)], at144)).toBe('medio')
+    expect(presetOf([gpu('NVIDIA GeForce GTX 1060 6GB', 6)], at144)).toBe('baixo')
+    expect(presetOf([gpu('NVIDIA GeForce GTX 1650', 4)], at144)).toBe('muito-baixo')
+    // O Windows chama de 119 Hz muitos monitores de 120.
+    const reasons = classifyHardware(hw([gpu('NVIDIA GeForce GTX 1660', 6)], { display: { width: 1920, height: 1080, refreshHz: 119 } })).reasons
+    expect(reasons.map((r) => r.key)).toContain('hw.highRefresh')
     const v = classifyHardware(hw([gpu('NVIDIA GeForce RTX 3060', 12)], { battery: true }))
     expect(v).toMatchObject({ preset: 'medio', laptop: true })
     expect(v.reasons.map((r) => r.key)).toContain('hw.battery')

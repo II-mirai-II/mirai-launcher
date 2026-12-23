@@ -199,6 +199,17 @@ function ramCap(ramMb: number, integrated: boolean): GraphicsPreset | null {
 }
 
 const FULL_HD = 1920 * 1080
+/** Monitor rápido. O Windows chama de 119 Hz os 119,88 de muitos monitores de 120. */
+const HIGH_REFRESH_HZ = 119
+export const isHighRefresh = (d: DisplayInfo): boolean => d.refreshHz >= HIGH_REFRESH_HZ
+/** Valor do Minecraft para "sem limite de FPS" (o máximo do controle). */
+export const FPS_UNLIMITED = 260
+/**
+ * Folga no nível para monitor rápido. Medido numa GTX 1660 (nota 112) em 1080p, em floresta densa: o tempo da placa
+ * nos quadros pesados (p95) foi 4,0 ms no POTATO, 4,8 no VERYLOW, 6,8 no LOW, 10,0 no MEDIUM e 10,6 no HIGH.
+ * Para 140 FPS cabem 7,1 ms: ela segura o LOW (médio) por pouco, e não o MEDIUM (alto).
+ */
+const HIGH_REFRESH_FACTOR = 0.95
 const gb = (mb: number): string => `${Math.round(mb / 1024)} GB`
 const round = (n: number): number => Math.round(n)
 
@@ -252,9 +263,8 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
     budget /= factor
     reasons.push({ key: factor > 1 ? 'hw.displayHeavy' : 'hw.displayLight', params: { res: `${hw.display.width}×${hw.display.height}` } })
   }
-  if (hw.display && hw.display.refreshHz >= 120) {
-    // Quem tem monitor rápido quer FPS alto: um degrau de folga a mais.
-    budget *= 0.9
+  if (hw.display && isHighRefresh(hw.display)) {
+    budget *= HIGH_REFRESH_FACTOR
     reasons.push({ key: 'hw.highRefresh', params: { hz: round(hw.display.refreshHz) } })
   }
   const laptop = Boolean(hw.battery) || Boolean(best?.laptop)

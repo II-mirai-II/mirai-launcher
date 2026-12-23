@@ -94,7 +94,7 @@ async function macBattery(): Promise<boolean> {
 }
 
 /** Monitor principal em pixels físicos (o tamanho do Electron vem em pixels lógicos, sem a escala do Windows). */
-async function primaryDisplay(): Promise<DisplayInfo | null> {
+export async function primaryDisplay(): Promise<DisplayInfo | null> {
   try {
     const { screen } = await import('electron')
     const d = screen.getPrimaryDisplay()

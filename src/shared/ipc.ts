@@ -1,3 +1,4 @@
+import type { DisplayCheck } from './display'
 import type { MinecraftNeoForgeGroup } from './neoforge'
 import type {
   AppConfig,
@@ -110,6 +111,11 @@ export interface IpcInvokeMap {
   'graphics:restore': { req: void; res: GraphicsStatus }
   /** Guarda a medição de uma placa fora da tabela (nota na escala GTX 1060 = 100). */
   'graphics:benchmark': { req: { gpu: string; score: number }; res: GraphicsStatus }
+
+  /** Lê o monitor (Hz, G-Sync/FreeSync), ajusta o jogo na hora e devolve o aviso que o menu deve mostrar. */
+  'display:check': { req: void; res: DisplayCheck }
+  /** O jogador fechou o aviso no X. */
+  'display:dismiss': { req: { id: string }; res: void }
 
   'dedicated:create': { req: DedicatedRequest; res: DedicatedResult }
   'dialog:pickDir': { req: { title?: string }; res: string | null }

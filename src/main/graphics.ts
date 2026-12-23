@@ -35,6 +35,7 @@ import { readJsonFile, writeJsonAtomic } from './config'
 import { detectHardware, preferDedicatedGpu } from './hardware'
 import { t } from './i18n'
 import { readZipEntry } from './unzip'
+import { readVrr } from './vrr'
 
 /**
  * Padrões do jogador aplicados a cada abertura do jogo, depois da sincronização do pack:
@@ -358,6 +359,7 @@ export async function graphicsStatus(
   benchmark?: HardwareInfo['benchmark']
 ): Promise<GraphicsStatus> {
   const hw = await detectHardware(benchmark)
+  const vrr = await readVrr(hw.display ?? null, 10 * 60 * 1000)
   const { verdict } = choosePresets('auto', hw)
   const hasGraphics = Boolean(state?.client?.presets || state?.client?.graphics)
   const record = instanceDir && hasGraphics ? await readGraphicsRecord(instanceDir) : null
@@ -377,6 +379,7 @@ export async function graphicsStatus(
       threads: hw.threads,
       cpu: hw.cpu,
       display: hw.display ?? null,
+      vrr: vrr.tech ? { on: vrr.state === 'on', tech: vrr.tech } : null,
       laptop: verdict.laptop
     },
     detected: {

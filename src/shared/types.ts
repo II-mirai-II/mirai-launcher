@@ -1,3 +1,4 @@
+import type { VrrTech } from './display'
 import type { GraphicsChoice, GraphicsPreset, GraphicsTier, Reason } from './graphics'
 import type { Language } from './i18n'
 
@@ -54,6 +55,8 @@ export interface AppConfig {
   graphicsTier: GraphicsChoice
   /** Medição do launcher para uma placa fora da tabela (só vale para a placa de mesmo nome). */
   gpuBenchmark?: { gpu: string; score: number; at: number } | null
+  /** Avisos de G-Sync/FreeSync que o jogador já fechou (veja noticeId em display.ts). */
+  displayNoticesSeen: string[]
   /** Idioma da interface (e das mensagens do launcher). Padrão: português. */
   language: Language
 }
@@ -386,6 +389,8 @@ export interface GraphicsStatus {
     threads: number
     cpu: string
     display: { width: number; height: number; refreshHz: number } | null
+    /** G-Sync/FreeSync; null = não se aplica ou não deu para saber. */
+    vrr: { on: boolean; tech: VrrTech } | null
     laptop: boolean
   } | null
   detected: {
