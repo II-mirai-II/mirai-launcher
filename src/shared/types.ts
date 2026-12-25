@@ -1,5 +1,7 @@
 import type { VrrTech } from './display'
 import type { GraphicsChoice, GraphicsPreset, GraphicsTier, Reason } from './graphics'
+import type { HudConfig } from './hud'
+import type { ShaderFit, ShaderLevel } from './shaders'
 import type { Language } from './i18n'
 
 export type SkinModel = 'classic' | 'slim'
@@ -53,6 +55,10 @@ export interface AppConfig {
   uiVolume: number
   /** Gráficos do modpack: "auto" escolhe pela placa de vídeo, processador, RAM e monitor. */
   graphicsTier: GraphicsChoice
+  /** Shader escolhido na página Shaders (id do client.shaders do pack). */
+  shader: string
+  /** Medidor de FPS na tela do jogo. */
+  hud: HudConfig
   /** Medição do launcher para uma placa fora da tabela (só vale para a placa de mesmo nome). */
   gpuBenchmark?: { gpu: string; score: number; at: number } | null
   /** Avisos de G-Sync/FreeSync que o jogador já fechou (veja noticeId em display.ts). */
@@ -134,6 +140,38 @@ export interface PackPreset {
   sodium?: Record<string, string>
 }
 
+/** Um nível de um shader: perfil do próprio shader, opções por cima e o peso medido. */
+export interface PackShaderLevel {
+  /** profile.<nome> no shaders.properties. Sem perfil (o Bliss não tem): só as opções. */
+  profile?: string
+  shaderOptions?: Record<string, string>
+  /** Tempo da placa por quadro em lugar pesado, numa GTX 1660 em 1080p. Ausente = não medido. */
+  gpuMs?: number
+}
+
+/**
+ * De onde vem o arquivo do shader:
+ *  - pack: faz parte do modpack (todo jogador recebe);
+ *  - download: o launcher baixa do endereço oficial do autor só para quem escolhe;
+ *  - page: o autor só libera o download no site dele; o jogador baixa e o launcher reconhece o arquivo.
+ */
+export type PackShaderSource = { type: 'pack' } | { type: 'download'; url: string; sha1: string; size: number } | { type: 'page'; match: string }
+
+/** Um shader da página Shaders (client.shaders). */
+export interface PackShader {
+  id: string
+  name: string
+  author: string
+  /** Página oficial. */
+  page: string
+  /** Nome do arquivo em shaderpacks/ (null = o arquivo que o jogador baixou). */
+  file: string | null
+  source: PackShaderSource
+  /** Descrição curta por idioma. */
+  about?: Record<string, string>
+  levels: Record<ShaderLevel, PackShaderLevel>
+}
+
 /** Mapa de teclas do pack (client.keybinds): o launcher aplica preservando o que o jogador mudou. */
 export interface PackKeybinds {
   /** Sobe a cada mudança do mapa. */
@@ -156,6 +194,8 @@ export interface PackClientDefaults {
   resourcePacks: string[]
   graphics?: Record<GraphicsTier, PackGraphicsTier>
   presets?: Record<GraphicsPreset, PackPreset>
+  /** Shaders que o jogador pode escolher no launcher. O primeiro é o recomendado (o mesmo dos presets). */
+  shaders?: PackShader[]
   /** Valores de vídeo que o pack usava antes dos presets ("options:renderDistance" -> "12"): referência da 1ª vez. */
   videoBaseline?: Record<string, string>
   keybinds?: PackKeybinds
@@ -181,6 +221,8 @@ export interface PackState {
   /** path -> sha1 dos arquivos instalados pelo launcher. */
   files: Record<string, string>
   syncedAt: number
+  /** CLIENT_FORMAT do launcher que leu o bloco "client". */
+  clientFormat?: number
   /** Padrões do jogador do manifesto sincronizado (aplicados ao abrir o jogo). */
   client?: PackClientDefaults
 }
@@ -241,7 +283,7 @@ export interface ServerAccess {
 
 // ---------- Tarefas, jogo e servidor dedicado ----------
 
-export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated'
+export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated' | 'shader'
 
 export interface ProgressEvent {
   kind: TaskKind
@@ -409,8 +451,39 @@ export interface GraphicsStatus {
   packHasGraphics: boolean
   /** O que cada nível usa no pack ativo. */
   presets: Partial<Record<GraphicsPreset, { shader: string; profile: string; enabled: boolean; renderDistance: string | null }>>
+  /** Shaders do pack, com a recomendação de cada um para este PC. Pack antigo: vazio. */
+  shaders: ShaderInfo[]
+  /** Shader escolhido no launcher. */
+  shader: string
   /** Última aplicação na instância do pack. */
-  applied: { preset: string; shader: string; profile: string; enabled: boolean; customized: boolean; pendingRestore: boolean; at: number } | null
+  applied: {
+    preset: string
+    shader: string
+    /** Id no catálogo do shader em uso no jogo (null = outro shader, que o jogador pôs). */
+    shaderId: string | null
+    profile: string
+    enabled: boolean
+    customized: boolean
+    pendingRestore: boolean
+    /** O shader escolhido no launcher entra na próxima abertura do jogo. */
+    pendingShader: boolean
+    at: number
+  } | null
+}
+
+/** Um shader na página Shaders. */
+export interface ShaderInfo {
+  id: string
+  name: string
+  author: string
+  page: string
+  about: Record<string, string>
+  source: PackShaderSource['type']
+  /** Tamanho do download em bytes (0 = já vem com o modpack). */
+  size: number
+  /** O arquivo já está na pasta do jogo. */
+  installed: boolean
+  fit: ShaderFit
 }
 
 export const DEFAULT_SESSION_PORT = 25585

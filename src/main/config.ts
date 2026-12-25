@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { isGraphicsChoice, normalizeGraphicsChoice } from '@shared/graphics'
+import { DEFAULT_HUD, normalizeHud } from '@shared/hud'
 import { DEFAULT_LANGUAGE, isLanguage, setActiveLanguage, type Language } from '@shared/i18n'
 import { isValidNickname } from '@shared/nickname'
 import { applyPreset, PRESET } from '@shared/preset'
+import { DEFAULT_SHADER, isShaderId } from '@shared/shaders'
 import { DEFAULT_SESSION_PORT, type AppConfig, type ConfigPatch } from '@shared/types'
 import { t } from './i18n'
 import { paths } from './paths'
@@ -37,6 +39,8 @@ function defaultConfig(): AppConfig {
     discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
+    shader: DEFAULT_SHADER,
+    hud: DEFAULT_HUD,
     displayNoticesSeen: [],
     language: DEFAULT_LANGUAGE
   }
@@ -104,6 +108,8 @@ export async function loadConfig(): Promise<AppConfig> {
   if (!Array.isArray(cached.displayNoticesSeen)) cached.displayNoticesSeen = []
   // Launchers até a 2.3 gravavam a faixa (forte, fraco...): vira o nível equivalente.
   cached.graphicsTier = normalizeGraphicsChoice(cached.graphicsTier)
+  if (!isShaderId(cached.shader)) cached.shader = DEFAULT_SHADER
+  cached.hud = normalizeHud(cached.hud)
   setActiveLanguage(cached.language)
   if (!stored) await writeJsonAtomic(paths.config(), cached)
   return cached
@@ -148,6 +154,8 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (patch.miraiCape !== undefined) next.miraiCape = Boolean(patch.miraiCape)
   if (patch.discordPresence !== undefined) next.discordPresence = Boolean(patch.discordPresence)
   if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
+  if (isShaderId(patch.shader)) next.shader = patch.shader
+  if (patch.hud !== undefined) next.hud = normalizeHud(patch.hud, current.hud)
   if (patch.gpuBenchmark === null) next.gpuBenchmark = null
   else if (
     patch.gpuBenchmark &&

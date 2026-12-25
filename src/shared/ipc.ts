@@ -109,6 +109,13 @@ export interface IpcInvokeMap {
   'graphics:status': { req: void; res: GraphicsStatus }
   /** Aplica o preset recomendado de novo na próxima abertura, mesmo com ajustes feitos no jogo. */
   'graphics:restore': { req: void; res: GraphicsStatus }
+  /** Escolhe o shader do modpack: baixa o arquivo, se faltar, e aplica na próxima abertura do jogo. */
+  'shaders:select': { req: { id: string }; res: GraphicsStatus }
+  /**
+   * Shader que o autor só distribui no site dele: procura o arquivo na pasta Downloads (ou abre o seletor, com `pick`).
+   * null = não achou, ou o jogador cancelou.
+   */
+  'shaders:import': { req: { id: string; pick?: boolean }; res: GraphicsStatus | null }
   /** Guarda a medição de uma placa fora da tabela (nota na escala GTX 1060 = 100). */
   'graphics:benchmark': { req: { gpu: string; score: number }; res: GraphicsStatus }
 

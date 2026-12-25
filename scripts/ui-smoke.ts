@@ -11,13 +11,16 @@
  * estado da atualização do launcher (estados falsos: nada é baixado nem instalado); SMOKE_ACCESS=1 percorre as
  * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos);
  * SMOKE_VRR=1 mostra os avisos de G-Sync e FreeSync: primeiro com o que este PC responder, depois com respostas falsas
- * do driver.
+ * do driver; SMOKE_PACK=<mirai-pack.json> cria uma instância com o catálogo de shaders desse manifesto e percorre a página
+ * Shaders (escolher, comparar, cenas, níveis); com SMOKE_ZIPS=<pasta com os zips>, também aplica cada shader em cada
+ * nível, como o Jogar faz, e grava o resultado em shaders-aplicados.json (usa a internet). As subabas de Configurações são sempre percorridas.
  */
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
-import type { UpdateState } from '../src/shared/types'
+import type { AppConfig, PackState, UpdateState } from '../src/shared/types'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -493,9 +496,158 @@ async function vrrNotices(win: BrowserWindow, root: string): Promise<void> {
   await wait(400)
 }
 
+/** Instância com o catálogo de shaders de um manifesto de verdade (SMOKE_PACK): os zips do pack entram vazios. */
+async function fakeShaderInstance(manifestPath: string): Promise<string> {
+  const { createInstance } = await import('../src/main/instances')
+  const { updateConfig } = await import('../src/main/config')
+  const { paths } = await import('../src/main/paths')
+  const { CLIENT_FORMAT, validatePackManifest } = await import('../src/main/modpack-core')
+  const manifest = validatePackManifest(JSON.parse(readFileSync(manifestPath, 'utf8')))
+  const inst = await createInstance({ id: 'teste-shaders', name: 'Teste dos shaders', minecraft: '1.21.1', neoforge: '21.1.268', origin: 'modpack' })
+  await updateConfig({ activeInstanceId: inst.id })
+  const root = paths.instanceDir(inst.id)
+  mkdirSync(join(root, 'config'), { recursive: true })
+  mkdirSync(join(root, 'shaderpacks'), { recursive: true })
+  const zips = new Map<string, string>()
+  for (const n of process.env.SMOKE_ZIPS ? readdirSync(process.env.SMOKE_ZIPS) : []) {
+    const file = join(process.env.SMOKE_ZIPS!, n)
+    zips.set(createHash('sha1').update(readFileSync(file)).digest('hex'), file)
+  }
+  for (const f of manifest.files) {
+    if (!f.path.startsWith('shaderpacks/') || !f.path.endsWith('.zip')) continue
+    const real = zips.get(f.sha1)
+    if (real) copyFileSync(real, join(root, f.path))
+    else writeFileSync(join(root, f.path), '')
+  }
+  const state = { repo: 'x/y', ref: 'main', name: manifest.name, version: manifest.version, manifestSha1: '', files: {}, syncedAt: Date.now(), clientFormat: CLIENT_FORMAT, client: manifest.client }
+  writeFileSync(join(root, '.mirai-pack-state.json'), JSON.stringify(state))
+  return root
+}
+
+/** Aplica cada shader em cada nível, como o Jogar faz (baixando os que vêm do autor), e guarda o que ficou no Iris. */
+async function applyEveryShader(root: string): Promise<void> {
+  const { applyClientDefaults } = await import('../src/main/graphics')
+  const { ensureShader, shaderCatalog } = await import('../src/main/shaders')
+  const { SHADER_LEVELS } = await import('../src/shared/shaders')
+  const { parseProperties } = await import('../src/shared/graphics')
+  const state = JSON.parse(readFileSync(join(root, '.mirai-pack-state.json'), 'utf8')) as PackState
+  const result: Record<string, object> = {}
+  for (const shader of shaderCatalog(state)) {
+    const file = await ensureShader(root, shader)
+    if (!file) {
+      say(`${shader.id}: sem arquivo (o jogador baixa)`)
+      continue
+    }
+    for (const level of SHADER_LEVELS) {
+      const lines: string[] = []
+      await applyClientDefaults({ instanceDir: root, state, choice: level, shader: shader.id, minecraft: '1.21.1', log: (l) => lines.push(l) })
+      const iris = Object.fromEntries(parseProperties(readFileSync(join(root, 'config/iris.properties'), 'utf8')))
+      const options = Object.fromEntries(parseProperties(readFileSync(join(root, 'shaderpacks', `${file}.txt`), 'utf8')))
+      result[`${shader.id}_${level}`] = { pack: iris.shaderPack, on: iris.enableShaders, options, log: lines }
+    }
+    say(`ok: ${shader.id} aplicado nos ${SHADER_LEVELS.length} níveis`)
+  }
+  writeFileSync(join(shots!, 'shaders-aplicados.json'), JSON.stringify(result, null, 1))
+}
+
+/** Página Shaders (SMOKE_PACK): cada cartão, a comparação, as cenas, os níveis e o botão de voltar ao recomendado. */
+async function shadersFlow(win: BrowserWindow, shot: (name: string) => Promise<void>): Promise<void> {
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(`shaders: ${what}`)
+    say(`ok: ${what}`)
+  }
+  const config = (): Promise<AppConfig> => js(`window.mirai.invoke('config:get')`)
+  const click = (selector: string): Promise<unknown> => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('não achei ' + ${JSON.stringify(selector)}); e.click() })()`)
+  const title = (): Promise<string> => js(`document.querySelector('h3').textContent`)
+  await waitFor(win, `document.querySelector('[data-shader]')`, 'cartões dos shaders')
+  const ids = await js<string[]>(`[...document.querySelectorAll('[data-shader]')].map((e) => e.dataset.shader)`)
+  say(`shaders: ${ids.join(', ')}`)
+  say(`recomendação: ${await js(`window.mirai.invoke('graphics:status').then((s) => s.shaders.map((x) => x.id + '=' + x.fit.level + (x.fit.heavy ? ' (pesado)' : '') + ' ' + JSON.stringify(x.fit.fps)).join(' | '))`)}`)
+  const semFoto = await js<string[]>(`[...document.querySelectorAll('[data-shader]')].filter((e) => !e.querySelector('img')).map((e) => e.dataset.shader)`)
+  say(`sem foto: ${semFoto.join(', ') || 'nenhum'}`)
+  for (const id of ids) {
+    await click(`[data-shader="${id}"]`)
+    await js(`document.querySelector('[data-level]').closest('section, div')?.scrollIntoView({ block: 'start' })`)
+    await wait(250)
+    await shot(`s-${id}`)
+  }
+  const names = await js<string[]>(`[...document.querySelectorAll('[data-shader]')].map((e) => e.querySelector('.font-semibold.truncate, .truncate').textContent)`)
+  await click('[data-shader="photon"]')
+  await wait(200)
+  check((await title()) === names[ids.indexOf('photon')], 'o painel mostra o shader clicado')
+  await click('[data-action="use"]')
+  await waitFor(win, `!document.querySelector('[data-action="use"]')`, 'usar o Photon')
+  check((await config()).shader === 'photon', 'a escolha do shader foi gravada')
+  await click('[data-level="baixo"]')
+  await wait(500)
+  check((await config()).graphicsTier === 'baixo', 'o nível escolhido foi gravado')
+  // Compara com outro shader e muda a hora do dia.
+  await js(`(() => {
+    const sel = document.querySelector('select')
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'complementary')
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    const r = document.querySelector('input[type="range"]')
+    if (!r) return
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '50')
+    r.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  for (const scene of ['shaders.sunset', 'shaders.night'] as const) {
+    await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(L(scene))})?.click()`)
+    await wait(400)
+    await shot(`c-${scene.slice(8)}`)
+  }
+  await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(L('shaders.useRecommended'))}).click()`)
+  await waitFor(win, `document.body.textContent.includes(${JSON.stringify(L('shaders.usingRecommended'))})`, 'voltar ao recomendado')
+  const c = await config()
+  check(c.shader === 'complementary' && c.graphicsTier === 'auto', 'o recomendado volta ao Complementary no automático')
+  win.setSize(900, 600)
+  await wait(500)
+  await shot('z-minima')
+  win.setSize(1120, 740)
+  await wait(400)
+}
+
+/** Subabas de Configurações: cada botão abre a tela dele, Voltar e Esc voltam à lista, e o medidor grava na hora. */
+async function settingsFlow(win: BrowserWindow, shot: (name: string) => Promise<void>, clickButton: (label: string) => Promise<unknown>): Promise<void> {
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const config = (): Promise<AppConfig> => js(`window.mirai.invoke('config:get')`)
+  const sections = [
+    ['memory', 'settings.memory'],
+    ['hud', 'hud.title'],
+    ['playing', 'settings.whilePlaying'],
+    ['interface', 'settings.interface'],
+    ['advanced', 'settings.advanced']
+  ] as const
+  for (const [i, [id, key]] of sections.entries()) {
+    await clickButton(L(key))
+    await waitFor(win, `document.querySelector('[data-section="${id}"]')`, `subaba ${id}`)
+    await wait(500)
+    await shot(`${i + 1}-${id}`)
+    if (id === 'hud') {
+      if (!(await config()).hud.enabled) await js(`document.querySelector('[data-section="hud"] [role="switch"], [data-section="hud"] input[type="checkbox"]').click()`)
+      await wait(300)
+      await js(`document.querySelector('[data-position="baixo-direita"]')?.click()`)
+      await wait(500)
+      const { hud } = await config()
+      if (!hud.enabled) throw new Error('o medidor não ligou')
+      say(`ok: medidor ligado em ${hud.position}`)
+      await shot(`${i + 1}b-${id}-ligado`)
+    }
+    if (i % 2) await clickButton('←')
+    else {
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+    }
+    await waitFor(win, `!document.querySelector('[data-section]')`, `voltar da subaba ${id}`)
+    await wait(500)
+    if (!(await js(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim().startsWith(${JSON.stringify(L('settings.advanced'))}))`))) throw new Error(`não voltou à lista depois de ${id}`)
+  }
+}
+
 const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
 const L = (key: MessageKey): string => translate(LANG, key)
-const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
+const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.shaders', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
 
 void app.whenReady().then(async () => {
   try {
@@ -505,6 +657,9 @@ void app.whenReady().then(async () => {
     if (process.env.SMOKE_LANG) await updateConfig({ language: LANG })
     registerIpc()
     const packRoot = process.env.SMOKE_VRR === '1' ? await fakePackInstance() : null
+    const shaderPack = process.env.SMOKE_PACK
+    const shaderRoot = shaderPack ? await fakeShaderInstance(shaderPack) : null
+    if (shaderRoot && process.env.SMOKE_ZIPS) await applyEveryShader(shaderRoot)
 
     const win = new BrowserWindow({
       width: 1120,
@@ -555,6 +710,14 @@ void app.whenReady().then(async () => {
     await wait(800)
     writeFileSync(join(shots, '00-Inicio.png'), (await win.webContents.capturePage()).toPNG())
     say('ok: Início')
+    const overflow = (): Promise<number> => win.webContents.executeJavaScript(`Math.max(0, ...[...document.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight))`)
+    say(`rolagem no menu: ${await overflow()} px`)
+    win.setSize(900, 600)
+    await wait(500)
+    writeFileSync(join(shots, '00b-Inicio-minima.png'), (await win.webContents.capturePage()).toPNG())
+    say(`rolagem no menu, janela mínima: ${await overflow()} px`)
+    win.setSize(1120, 740)
+    await wait(400)
     if (packRoot) await vrrNotices(win, packRoot)
     if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
     if (process.env.SMOKE_ACCESS === '1') {
@@ -596,6 +759,12 @@ void app.whenReady().then(async () => {
         if (process.env.SMOKE_GALLERY === '1') await galleryFlow(win, clickButton)
         if (process.env.SMOKE_PERF === '1') await perfProbe(win)
       }
+      const shot = (prefix: string) => async (name: string): Promise<void> => {
+        writeFileSync(join(shots, `${prefix}${name}.png`), (await win.webContents.capturePage()).toPNG())
+        say(`ok: ${prefix}${name}`)
+      }
+      if (label === L('nav.shaders') && shaderPack) await shadersFlow(win, shot(`${PAGES.indexOf(label) + 1}`))
+      if (label === L('nav.settings')) await settingsFlow(win, shot(`${PAGES.indexOf(label) + 1}-`), clickButton)
     }
     say('UI SMOKE OK')
     win.destroy()

@@ -4,7 +4,7 @@ import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc'
 import { autoMemoryMb } from '@shared/memory'
-import type { AppInfo, PackState } from '@shared/types'
+import type { AppInfo, GraphicsStatus, PackState } from '@shared/types'
 import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
 import { createDedicatedServer } from './dedicated'
 import { errorMessage, runTask } from './events'
@@ -12,10 +12,12 @@ import { createInstance, deleteInstance, findInstance, getInstance, listInstance
 import { installJava, listJavaRuntimes } from './java'
 import { gameState, isGameBusy, isGameRunning, launchGame, stopGame } from './launch'
 import { checkDisplay, dismissDisplayNotice, requestDisplayRestore } from './display'
-import { graphicsStatus, requestGraphicsRestore } from './graphics'
+import { graphicsStatus, requestGraphicsRestore, requestShaderChange } from './graphics'
+import { applyHud } from './hud'
 import { checkPack, generatePack, readLocalManifest, readPackState, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
 import { applySession, checkAccess, registerBusyCheck, registerPlayer, sessionStatus, setDiscovery, testRemote } from './session'
+import { ensureShader, importShader, shaderCatalog } from './shaders'
 import { getDefaultSkins } from './default-skin'
 import { clearCape, clearSkin, getCape, getSkin, importCape, importSkin, readCapePng, readSkinPng } from './skin'
 import { installInstance, listNeoForgeGroups } from './versions'
@@ -30,6 +32,19 @@ async function activePack(): Promise<{ dir: string | null; state: PackState | nu
   if (!inst || inst.origin !== 'modpack') return { dir: null, state: null }
   const dir = paths.instanceDir(inst.id)
   return { dir, state: await readPackState(dir) }
+}
+
+const statusOf = (dir: string | null, state: PackState | null): Promise<GraphicsStatus> => {
+  const { graphicsTier, gpuBenchmark, shader } = getConfig()
+  return graphicsStatus(graphicsTier, dir, state, gpuBenchmark, shader)
+}
+
+/** Shader escolhido na página Shaders. Se o jogo está com outro (escolhido lá dentro), a próxima abertura troca. */
+async function useShader(dir: string, state: PackState | null, id: string): Promise<GraphicsStatus> {
+  const before = await statusOf(dir, state)
+  await updateConfig({ shader: id })
+  if (before.applied && before.applied.shaderId !== id) await requestShaderChange(dir)
+  return statusOf(dir, state)
 }
 
 type Handlers = { [K in InvokeChannel]: (req: InvokeReq<K>) => Promise<InvokeRes<K>> | InvokeRes<K> }
@@ -83,7 +98,14 @@ const handlers: Handlers = {
   },
 
   'config:get': () => loadConfig(),
-  'config:set': (patch) => updateConfig(patch),
+  'config:set': async (patch) => {
+    const config = await updateConfig(patch)
+    if (patch.hud) {
+      const { dir } = await activePack()
+      if (dir) await applyHud(dir, config.hud)
+    }
+    return config
+  },
 
   'java:list': () => listJavaRuntimes(),
   'java:install': ({ major }) => {
@@ -153,7 +175,7 @@ const handlers: Handlers = {
 
   'graphics:status': async () => {
     const { dir, state } = await activePack()
-    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
+    return statusOf(dir, state)
   },
   'graphics:restore': async () => {
     const { dir, state } = await activePack()
@@ -161,12 +183,25 @@ const handlers: Handlers = {
       await requestGraphicsRestore(dir)
       await requestDisplayRestore(dir)
     }
-    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
+    return statusOf(dir, state)
+  },
+  'shaders:select': async ({ id }) => {
+    const { dir, state } = await activePack()
+    const shader = shaderCatalog(state).find((s) => s.id === id)
+    if (!dir || !shader) throw new Error(t('err.shaderUnknown'))
+    if (!(await ensureShader(dir, shader))) throw new Error(t('err.shaderNoFile', { shader: shader.name }))
+    return useShader(dir, state, id)
+  },
+  'shaders:import': async ({ id, pick }) => {
+    const { dir, state } = await activePack()
+    const shader = shaderCatalog(state).find((s) => s.id === id)
+    if (!dir || !shader) throw new Error(t('err.shaderUnknown'))
+    return (await importShader(dir, shader, pick === true)) ? useShader(dir, state, id) : null
   },
   'graphics:benchmark': async ({ gpu, score }) => {
     await updateConfig({ gpuBenchmark: { gpu, score, at: Date.now() } })
     const { dir, state } = await activePack()
-    return graphicsStatus(getConfig().graphicsTier, dir, state, getConfig().gpuBenchmark)
+    return statusOf(dir, state)
   },
 
   'display:check': async () => checkDisplay((await activePack()).dir, isGameBusy),

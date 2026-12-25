@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_HUD } from '../src/shared/hud'
 import { applyPreset, isPresetModpack, type Preset } from '../src/shared/preset'
 import type { AppConfig } from '../src/shared/types'
 
@@ -28,6 +29,8 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     discordPresence: true,
     uiVolume: 0.3,
     graphicsTier: 'auto',
+    shader: 'complementary',
+    hud: DEFAULT_HUD,
     displayNoticesSeen: [],
     ...overrides
   }

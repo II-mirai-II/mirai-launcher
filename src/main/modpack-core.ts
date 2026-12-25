@@ -1,7 +1,19 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
 import { GRAPHICS_PRESETS, GRAPHICS_TIERS, type GraphicsPreset, type GraphicsTier } from '@shared/graphics'
-import type { PackClientDefaults, PackFile, PackGraphicsTier, PackKeybinds, PackManifest, PackPreset, PackState } from '@shared/types'
+import { SHADER_LEVELS, type ShaderLevel } from '@shared/shaders'
+import type {
+  PackClientDefaults,
+  PackFile,
+  PackGraphicsTier,
+  PackKeybinds,
+  PackManifest,
+  PackPreset,
+  PackShader,
+  PackShaderLevel,
+  PackShaderSource,
+  PackState
+} from '@shared/types'
 import { t } from './i18n'
 
 /** Funções puras do modpack: validação do manifesto, segurança de caminhos e plano de sincronização. */
@@ -9,6 +21,11 @@ import { t } from './i18n'
 export class PackError extends Error {}
 
 export const PACK_FILE_NAME = 'mirai-pack.json'
+/**
+ * Versão da leitura do bloco "client". O estado da instância guarda o bloco já lido: quando o launcher passa a entender
+ * algo novo, sobe este número e o pack é conferido de novo (sem baixar nada), mesmo com o manifesto igual.
+ */
+export const CLIENT_FORMAT = 2
 
 /** Caminho relativo seguro: sem absoluto, sem "..", sem unidade (C:), sem barra invertida. */
 export function isSafeRelativePath(path: string): boolean {
@@ -132,6 +149,8 @@ function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | unde
     // Nível faltando deixaria um PC sem decisão: só vale com os seis.
     if (GRAPHICS_PRESETS.every((p) => out[p])) presets = out as Record<GraphicsPreset, PackPreset>
   }
+  // Sem os níveis do pack não há opções de vídeo para acompanhar o shader.
+  const shaders = presets ? parseShaders(c.shaders, inPack) : []
   const videoBaseline = stringMap(c.videoBaseline, /^(options:[A-Za-z][\w.]*|sodium:[a-z_]+(\.[a-z_]+)*)$/)
   const keybinds = parseKeybinds(c.keybinds)
   if (!resourcePacks.length && !graphics && !presets && !keybinds) return undefined
@@ -139,9 +158,56 @@ function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | unde
     resourcePacks,
     ...(graphics ? { graphics } : {}),
     ...(presets ? { presets } : {}),
+    ...(shaders.length ? { shaders } : {}),
     ...(videoBaseline ? { videoBaseline } : {}),
     ...(keybinds ? { keybinds } : {})
   }
+}
+
+/** Nome de arquivo simples: "Shader v1.2 (edição).zip". */
+const ZIP_NAME = /^[^\\/:*?"<>|\r\n]{1,150}\.zip$/i
+const SHADER_ID = /^[a-z0-9-]{1,40}$/
+const HTTPS = /^https:\/\/\S{1,400}$/
+
+/** Catálogo da página Shaders. Shader incompleto ou inválido fica de fora, sem derrubar o pack. */
+function parseShaders(raw: unknown, inPack: ReadonlySet<string>): PackShader[] {
+  if (!Array.isArray(raw)) return []
+  const out: PackShader[] = []
+  for (const item of raw as Array<Record<string, unknown> | null>) {
+    if (typeof item !== 'object' || item === null) continue
+    const { id, name, author, page } = item
+    if (typeof id !== 'string' || !SHADER_ID.test(id) || out.some((s) => s.id === id)) continue
+    if (typeof name !== 'string' || !name || name.length > 80 || typeof author !== 'string' || author.length > 80) continue
+    if (typeof page !== 'string' || !HTTPS.test(page)) continue
+    const path = typeof item.file === 'string' && item.file.startsWith('shaderpacks/') ? item.file : ''
+    const file = ZIP_NAME.test(path.slice(12)) ? path.slice(12) : null
+    const source = parseShaderSource(item.source, file !== null && inPack.has(path))
+    if (!source || (source.type !== 'page' && !file)) continue
+    const levels: Partial<Record<ShaderLevel, PackShaderLevel>> = {}
+    for (const level of SHADER_LEVELS) {
+      const l = (item.levels as Record<string, Record<string, unknown> | undefined> | undefined)?.[level]
+      if (typeof l !== 'object' || l === null) continue
+      const profile = typeof l.profile === 'string' && PROFILE_REGEX.test(l.profile) ? l.profile : undefined
+      const shaderOptions = stringMap(l.shaderOptions, SHADER_OPTION_REGEX)
+      if (!profile && !shaderOptions) continue
+      const gpuMs = typeof l.gpuMs === 'number' && l.gpuMs > 0 && l.gpuMs < 1000 ? l.gpuMs : undefined
+      levels[level] = { ...(profile ? { profile } : {}), ...(shaderOptions ? { shaderOptions } : {}), ...(gpuMs ? { gpuMs } : {}) }
+    }
+    if (!SHADER_LEVELS.every((l) => levels[l])) continue
+    const about = stringMap(item.about, /^[a-z]{2}$/)
+    out.push({ id, name, author, page, file: source.type === 'page' ? null : file, source, ...(about ? { about } : {}), levels: levels as PackShader['levels'] })
+  }
+  return out
+}
+
+function parseShaderSource(raw: unknown, fileInPack: boolean): PackShaderSource | null {
+  const s = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+  if (s.type === 'pack') return fileInPack ? { type: 'pack' } : null
+  if (s.type === 'page') return typeof s.match === 'string' && /^[\w .-]{3,60}$/.test(s.match) ? { type: 'page', match: s.match } : null
+  if (s.type !== 'download' || fileInPack) return null
+  if (typeof s.url !== 'string' || !HTTPS.test(s.url) || typeof s.sha1 !== 'string' || !SHA1_REGEX.test(s.sha1)) return null
+  if (typeof s.size !== 'number' || !Number.isInteger(s.size) || s.size <= 0) return null
+  return { type: 'download', url: s.url, sha1: s.sha1.toLowerCase(), size: s.size }
 }
 
 const SHADER_OPTION_REGEX = /^[A-Za-z0-9_]+$/
@@ -149,7 +215,7 @@ const SHADER_OPTION_REGEX = /^[A-Za-z0-9_]+$/
 const OPTION_REGEX = /^(?!key_)[A-Za-z][\w.]*$/
 const JSON_PATH_REGEX = /^[a-z_]+(\.[a-z_]+)*$/
 /** Valor sem quebra de linha (vai para uma linha de arquivo). */
-const SAFE_VALUE = /^[^\r\n]{0,200}$/
+const SAFE_VALUE = /^[^\r\n]{0,400}$/
 
 /** Objeto chave -> texto: só as entradas válidas; nenhuma = undefined. Números e booleanos viram texto. */
 function stringMap(raw: unknown, keyRegex: RegExp): Record<string, string> | undefined {

@@ -117,6 +117,10 @@ export interface HardwareVerdict {
   preset: GraphicsPreset
   /** Preset da distância de renderização e das entidades (o processador pode baixar). */
   detailPreset: GraphicsPreset
+  /** O que o processador segura sozinho. */
+  cpuPreset: GraphicsPreset
+  /** Teto pela memória de vídeo e pela RAM (null = sem teto). */
+  memoryCap: GraphicsPreset | null
   /** A placa usada na decisão (a melhor do PC). */
   gpu: GpuVerdict | null
   /** Há vídeo integrado e dedicado: o jogo precisa ser mandado para a dedicada. */
@@ -130,6 +134,10 @@ export interface HardwareVerdict {
     cpu: number
     source: 'table' | 'benchmark' | 'vram' | 'none'
   }
+  /** Quanto o monitor pesa (1080p = 1). */
+  displayFactor: number
+  /** Monitor de 120 Hz ou mais. */
+  highRefresh: boolean
   /** A placa não está na tabela e o PC não é híbrido: vale medir no launcher. */
   needsBenchmark: boolean
   /** Frases curtas para mostrar ao jogador. */
@@ -303,10 +311,14 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
   return {
     preset,
     detailPreset,
+    cpuPreset,
+    memoryCap: vcap && rcap ? minPreset(vcap, rcap) : (vcap ?? rcap),
     gpu: best,
     hybrid,
     laptop,
     scores: { gpu: gpuNote, budget: round(budget), cpu: round(cpu), source },
+    displayFactor: factor,
+    highRefresh: Boolean(hw.display && isHighRefresh(hw.display)),
     needsBenchmark,
     reasons
   }
@@ -412,6 +424,7 @@ export function shaderProfileOptions(propertiesText: string, profile: string): R
 export interface PresetPolicy {
   /** Nome do arquivo do shader dentro de shaderpacks/. */
   shader: string
+  /** Vazio = o shader não tem perfis: valem só as shaderOptions. */
   profile: string
   /** false = deixa o shader escolhido, mas desligado (o jogador liga no jogo se quiser). */
   enabled: boolean
@@ -428,17 +441,23 @@ export interface GraphicsRecord {
   choice: GraphicsChoice
   /** Preset aplicado (ou, num registro de launcher antigo, a faixa: forte/medio/fraco/muito-fraco). */
   tier: GraphicsPreset | GraphicsTier
+  /** Shader escolhido no launcher (id do catálogo). Ausente = o recomendado, o único até a 2.5.6. */
+  shaderId?: string
   shaderPack: string
   /** O que o preset pediu (ligado ou não); se o iris.properties diferir, foi o jogador. */
   enabled: boolean
   profile: string
   /** Opções do shader que o preset pediu (perfil + opções extras), sem as do jogador. */
   options: Record<string, string>
+  /** O mesmo para os outros shaders já usados (id -> opções): na volta a um deles, os ajustes do jogador continuam. */
+  others?: Record<string, Record<string, string>>
   policyKey: string
   /** O jogador mexeu nos shaders dentro do jogo (só para mostrar na tela). */
   customized: boolean
   /** Botão "Restaurar recomendado": aplica de novo na próxima abertura, mesmo com ajustes do jogador. */
   force?: boolean
+  /** O jogador voltou ao shader do launcher na página Shaders: troca na próxima abertura, sem mexer no vídeo. */
+  reshade?: boolean
   renderDistanceDone?: boolean
   appliedAt: number
   /** Opções de vídeo que o preset pediu na última aplicação ("options:renderDistance", "sodium:quality.leaves_quality"). */
@@ -520,18 +539,22 @@ export interface ShaderPlanInput {
   txt: Record<string, string> | null
   /** Shaders presentes em shaderpacks/ (zips e pastas, como o Iris lista). */
   available: string[]
+  /** O jogador escolheu outro shader na página Shaders do launcher desde a última aplicação. */
+  shaderChanged?: boolean
+  /** Voltando a um shader já usado: os ajustes que o jogador fez nele. */
+  returning?: Record<string, string>
 }
 
 /**
  * Decide o que fazer com o shader. O preset novo vale quando o nível ou o pack mudam, mas cada opção que o
  * jogador mudou no jogo continua como ele deixou. Escolher outro nível no launcher aplica o preset inteiro.
  *
- * Um shader que o jogador escolheu nunca é trocado, ligado nem desligado pelo launcher: outro nível só muda as
- * opções de vídeo. Para voltar ao do pack, "Restaurar recomendado" (ou escolher o Complementary no jogo).
+ * Um shader que o jogador escolheu no jogo nunca é trocado, ligado nem desligado pelo launcher: outro nível só muda as
+ * opções de vídeo. Para voltar ao do launcher, escolher um shader na página Shaders ou "Restaurar recomendado".
  */
 export function planShaders(input: ShaderPlanInput): ShaderPlan {
-  const { choice, preset, policy, record, iris, txt, available } = input
-  const full = (key: MessageKey, extra?: Partial<Reason>): ShaderPlan => ({ action: 'apply', reason: { key, ...extra }, keep: {}, keepEnabled: null })
+  const { choice, preset, policy, record, iris, txt, available, shaderChanged = false, returning = {} } = input
+  const full = (key: MessageKey, extra?: Partial<Reason>, keep: Record<string, string> = {}): ShaderPlan => ({ action: 'apply', reason: { key, ...extra }, keep, keepEnabled: null })
   const current = iris?.shaderPack ?? ''
   const gone = current !== '' && !available.includes(current)
   /** Shader do jogador: nem o que o launcher aplicou, nem o do preset. */
@@ -546,6 +569,7 @@ export function planShaders(input: ShaderPlanInput): ShaderPlan {
     return to ? { action: 'migrate', from: current, to } : null
   }
 
+  if (shaderChanged) return full('shaderWhy.shaderChosen', undefined, record?.force || choiceChanged ? {} : returning)
   if (!record) {
     if (!iris || current === '') return full('shaderWhy.first')
     // Shader que o pack tirou (o MakeUp, por exemplo) e sem versão nova: aplica o do preset.

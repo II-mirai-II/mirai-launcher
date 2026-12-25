@@ -6,11 +6,14 @@ import {
   classifyHardware,
   GRAPHICS_PRESETS,
   isPackCompatible,
+  minPreset,
+  packBaseName,
   PRESET_KEY,
   PRESET_LEGACY_TIER,
   parseProperties,
   planShaders,
   planVideo,
+  playerShaderOptions,
   policyKey,
   readJsonPath,
   readOption,
@@ -30,10 +33,12 @@ import {
   type IrisState,
   type PresetPolicy
 } from '@shared/graphics'
-import type { GraphicsStatus, PackState } from '@shared/types'
+import { DEFAULT_SHADER, fitShader } from '@shared/shaders'
+import type { GraphicsStatus, PackShader, PackState, ShaderInfo } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { detectHardware, preferDedicatedGpu } from './hardware'
 import { t } from './i18n'
+import { readShaderProperties, shaderCatalog, shaderFile } from './shaders'
 import { readZipEntry } from './unzip'
 import { readVrr } from './vrr'
 
@@ -65,6 +70,17 @@ function irisState(text: string | null): IrisState | null {
   if (text === null) return null
   const p = parseProperties(text)
   return { shaderPack: p.get('shaderPack') ?? '', enabled: (p.get('enableShaders') ?? 'true').trim().toLowerCase() !== 'false' }
+}
+
+/** Shader do catálogo escolhido no launcher; null = o recomendado (os níveis do pack já são dele). */
+export function chosenShader(state: PackState | null, id: string): PackShader | null {
+  return id === DEFAULT_SHADER ? null : (shaderCatalog(state).find((s) => s.id === id) ?? null)
+}
+
+/** Nível de outro shader: as opções de vídeo são as do pack; perfil e opções, as do shader. */
+export function withShader(base: PresetPolicy, preset: GraphicsPreset, shader: PackShader, file: string): PresetPolicy {
+  const level = shader.levels[preset === 'minimo' ? 'muito-baixo' : preset]
+  return { ...base, shader: file, profile: level.profile ?? '', shaderOptions: level.shaderOptions ?? {} }
 }
 
 /** O que um nível aplica neste pack. Pack sem client.presets (versão antiga): a faixa equivalente, só o shader. */
@@ -117,6 +133,8 @@ export interface ApplyArgs {
   instanceDir: string
   state: PackState
   choice: GraphicsChoice
+  /** Shader escolhido no launcher (id do catálogo). */
+  shader?: string
   /** Versão do Minecraft da instância (decide quais texture packs são de outra versão). */
   minecraft: string
   /** java.exe que vai abrir o jogo (para mandar o jogo à placa dedicada em notebooks). */
@@ -126,11 +144,20 @@ export interface ApplyArgs {
   log: (line: string) => void
 }
 
-/** Nível a usar: o escolhido no launcher ou o da análise (shader) e o de detalhe (distância, entidades). */
-export function choosePresets(choice: GraphicsChoice, hw: HardwareInfo): { preset: GraphicsPreset; detail: GraphicsPreset; verdict: ReturnType<typeof classifyHardware> } {
+/**
+ * Nível a usar: o escolhido no launcher ou o da análise (shader) e o de detalhe (distância, entidades). Com outro
+ * shader que não o recomendado, o automático é o nível que a análise dá para ele.
+ */
+export function choosePresets(
+  choice: GraphicsChoice,
+  hw: HardwareInfo,
+  shader: PackShader | null = null
+): { preset: GraphicsPreset; detail: GraphicsPreset; verdict: ReturnType<typeof classifyHardware> } {
   const verdict = classifyHardware(hw)
   if (choice !== 'auto') return { preset: choice, detail: choice, verdict }
-  return { preset: verdict.preset, detail: verdict.detailPreset, verdict }
+  if (!shader) return { preset: verdict.preset, detail: verdict.detailPreset, verdict }
+  const { level } = fitShader(shader, verdict)
+  return { preset: level, detail: minPreset(level, verdict.cpuPreset), verdict }
 }
 
 export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
@@ -179,8 +206,17 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
   if (client.presets || client.graphics) {
     try {
       const hw = await detectHardware(args.benchmark)
-      const { preset, detail, verdict } = choosePresets(choice, hw)
-      const policy = policyFor(state, preset)
+      let shader = chosenShader(state, args.shader ?? DEFAULT_SHADER)
+      const chosenFile = shader ? await shaderFile(instanceDir, shader) : null
+      if (shader && !chosenFile) {
+        // Sem o arquivo (o download falhou, ou o jogador ainda não o trouxe): abre com o recomendado.
+        log(`⚠ ${t('log.shaderFileMissing', { shader: shader.name })}`)
+        shader = null
+      }
+      const shaderId = shader?.id ?? DEFAULT_SHADER
+      const { preset, detail, verdict } = choosePresets(choice, hw, shader)
+      const packPolicy = policyFor(state, preset)
+      const policy = packPolicy && shader && chosenFile ? withShader(packPolicy, preset, shader, chosenFile) : packPolicy
       const detailPolicy = policyFor(state, detail) ?? policy
       log(
         `${t(choice === 'auto' ? 'log.graphicsDetected' : 'log.graphicsChosen', { preset: t(PRESET_KEY[preset]) })} ` +
@@ -198,11 +234,17 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         const txtPack = record && appliedByLauncher(record) ? record.shaderPack : policy.shader
         const txtText = record ? await readText(join(shaderDir, `${txtPack}.txt`)) : null
         const txt = txtText === null ? null : Object.fromEntries(parseProperties(txtText))
-        const plan = planShaders({ choice, preset, policy, record, iris, txt, available })
+        const lastId = record?.shaderId ?? DEFAULT_SHADER
+        const shaderChanged = Boolean(record?.reshade) || shaderId !== lastId
+        // De volta a um shader já usado: o que o launcher tinha pedido nele separa os ajustes do jogador.
+        const asked = !shaderChanged || !record ? undefined : shaderId === lastId ? record.options : record.others?.[shaderId]
+        const askedTxt = asked ? await readText(join(shaderDir, `${policy.shader}.txt`)) : null
+        const returning = asked && askedTxt !== null ? playerShaderOptions(asked, Object.fromEntries(parseProperties(askedTxt))) : {}
+        const plan = planShaders({ choice, preset, policy, record, iris, txt, available, shaderChanged, returning })
 
         if (plan.action === 'apply') {
-          const props = available.includes(policy.shader) ? await readZipEntry(join(shaderDir, policy.shader), 'shaders/shaders.properties') : null
-          const profile = props ? shaderProfileOptions(props.toString('utf8'), policy.profile) : null
+          const props = available.includes(policy.shader) ? await readShaderProperties(join(shaderDir, policy.shader)) : null
+          const profile = props === null ? null : policy.profile ? shaderProfileOptions(props, policy.profile) : {}
           if (!profile) {
             log(`⚠ ${t('log.profileMissing', { shader: policy.shader, profile: policy.profile })}`)
           } else {
@@ -210,29 +252,34 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
             const enabled = plan.keepEnabled ?? policy.enabled
             await writeFile(
               join(shaderDir, `${policy.shader}.txt`),
-              writeProperties({ ...wanted, ...plan.keep }, `Perfil ${policy.profile} escolhido pelo Mirai Launcher (${preset})`),
+              writeProperties({ ...wanted, ...plan.keep }, `Nivel ${preset} escolhido pelo Mirai Launcher${policy.profile ? ` (perfil ${policy.profile})` : ''}`),
               'utf8'
             )
             await writeFile(irisPath, setProperties(irisText ?? '', { shaderPack: policy.shader, enableShaders: String(enabled) }), 'utf8')
             const kept = Object.keys(plan.keep)
+            const before = record && appliedByLauncher(record) ? { [lastId]: record.options } : {}
+            const { [shaderId]: _now, ...others } = { ...record?.others, ...before }
             record = {
               ...(record ?? baseRecord(choice, preset, iris)),
               choice,
               tier: preset,
+              shaderId,
               shaderPack: policy.shader,
               enabled: policy.enabled,
               profile: policy.profile,
               options: wanted,
+              others,
               policyKey: policyKey(policy),
               customized: kept.length > 0 || plan.keepEnabled !== null,
               force: undefined,
+              reshade: undefined,
               appliedAt: Date.now()
             }
             recordChanged = true
             log(
               t(enabled ? 'log.shaderApplied' : 'log.shaderAppliedOff', {
-                shader: shaderDisplayName(policy.shader),
-                profile: policy.profile,
+                shader: shader?.name ?? shaderDisplayName(policy.shader),
+                profile: policy.profile || t(PRESET_KEY[preset]),
                 why: reasonText(plan.reason, t)
               })
             )
@@ -346,17 +393,33 @@ function baseRecord(choice: GraphicsChoice, preset: GraphicsPreset, iris: IrisSt
   }
 }
 
+/** O shader em uso foi escolhido dentro do jogo e o jogador pediu o do launcher de volta: só o shader troca. */
+export async function requestShaderChange(instanceDir: string): Promise<void> {
+  const file = await readRecordFile(instanceDir)
+  if (file.shaders) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { ...file, shaders: { ...file.shaders, reshade: true } } satisfies RecordFile)
+}
+
 /** Botão "Restaurar recomendado": a próxima abertura aplica o preset de novo, mesmo com ajustes do jogador. */
 export async function requestGraphicsRestore(instanceDir: string): Promise<void> {
   const file = await readRecordFile(instanceDir)
   if (file.shaders) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { ...file, shaders: { ...file.shaders, force: true } } satisfies RecordFile)
 }
 
+/** Shader do catálogo a que pertence um arquivo de shaderpacks/ (a versão não importa). */
+async function catalogIdOf(file: string, instanceDir: string, catalog: PackShader[]): Promise<string | null> {
+  for (const s of catalog) {
+    const known = s.file ?? (await shaderFile(instanceDir, s))
+    if (known && packBaseName(known) === packBaseName(file)) return s.id
+  }
+  return null
+}
+
 export async function graphicsStatus(
   choice: GraphicsChoice,
   instanceDir: string | null,
   state: PackState | null,
-  benchmark?: HardwareInfo['benchmark']
+  benchmark?: HardwareInfo['benchmark'],
+  shader: string = DEFAULT_SHADER
 ): Promise<GraphicsStatus> {
   const hw = await detectHardware(benchmark)
   const vrr = await readVrr(hw.display ?? null, 10 * 60 * 1000)
@@ -372,6 +435,22 @@ export async function graphicsStatus(
       if (pol) presets[p] = { shader: shaderDisplayName(pol.shader), profile: pol.profile, enabled: pol.enabled, renderDistance: pol.options.renderDistance ?? null }
     }
   }
+  const catalog = shaderCatalog(state)
+  const shaders: ShaderInfo[] = await Promise.all(
+    catalog.map(async (s) => ({
+      id: s.id,
+      name: s.name,
+      author: s.author,
+      page: s.page,
+      about: s.about ?? {},
+      source: s.source.type,
+      size: s.source.type === 'download' ? s.source.size : 0,
+      installed: instanceDir !== null && (await shaderFile(instanceDir, s)) !== null,
+      fit: fitShader(s, verdict)
+    }))
+  )
+  const selected = chosenShader(state, shader)?.id ?? DEFAULT_SHADER
+  const inUse = iris?.shaderPack || record?.shaderPack || ''
   return {
     hardware: {
       gpus: hw.gpus.map((g) => g.name),
@@ -394,15 +473,19 @@ export async function graphicsStatus(
     choice,
     packHasGraphics: hasGraphics,
     presets,
+    shaders,
+    shader: selected,
     applied:
-      record && (record.profile || record.customized)
+      record && (record.policyKey || record.customized)
         ? {
             preset: record.tier,
-            shader: shaderDisplayName(iris?.shaderPack || record.shaderPack),
+            shader: shaderDisplayName(inUse),
+            shaderId: instanceDir && inUse ? await catalogIdOf(inUse, instanceDir, catalog) : null,
             profile: record.profile,
-            enabled: record.enabled,
+            enabled: iris?.enabled ?? record.enabled,
             customized: record.customized,
             pendingRestore: Boolean(record.force),
+            pendingShader: Boolean(record.reshade) || (record.shaderId ?? DEFAULT_SHADER) !== selected,
             at: record.appliedAt
           }
         : null

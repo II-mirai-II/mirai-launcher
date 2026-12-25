@@ -9,6 +9,7 @@ import { Modpack } from './pages/Modpack'
 import { Play } from './pages/Play'
 import { Session } from './pages/Session'
 import { Settings } from './pages/Settings'
+import { Shaders } from './pages/Shaders'
 import { Versions } from './pages/Versions'
 import { Welcome } from './pages/Welcome'
 import { LANGUAGE_LOCALES, setActiveLanguage } from '@shared/i18n'
@@ -22,6 +23,7 @@ const PAGES: Record<Exclude<Page, 'home'>, () => ReactNode> = {
   versions: () => <Versions />,
   modpack: () => <Modpack />,
   customize: () => <Customize />,
+  shaders: () => <Shaders />,
   session: () => <Session />,
   settings: () => <Settings />,
   credits: () => <Credits />
@@ -52,6 +54,7 @@ function Toasts({ side }: { side: 'left' | 'right' }) {
 export function App() {
   const ready = useStore((s) => s.ready)
   const page = useStore((s) => s.page)
+  const section = useStore((s) => s.settingsSection)
   const setPage = useStore((s) => s.setPage)
   const onboarded = useStore((s) => s.config?.onboarded ?? true)
   const volume = useStore((s) => s.config?.uiVolume)
@@ -115,12 +118,14 @@ export function App() {
     return () => window.removeEventListener('focus', onFocus)
   }, [idle, checkDisplay])
 
-  // Esc volta ao menu, como no jogo.
+  // Esc volta uma tela, como no jogo: da subaba para as Configurações, e do resto para o menu.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented || useStore.getState().page === 'home') return
+      const s = useStore.getState()
+      if (e.key !== 'Escape' || e.defaultPrevented || s.page === 'home') return
       sfx.back()
-      setPage('home')
+      if (s.settingsSection) s.setSettingsSection(null)
+      else setPage('home')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -146,7 +151,7 @@ export function App() {
             <Home />
           </div>
         ) : (
-          <main key={page} className="animate-page h-full overflow-y-auto px-10 pt-7 pb-12">
+          <main key={`${page}/${section ?? ''}`} className="animate-page h-full overflow-y-auto px-10 pt-7 pb-12">
             <div className="mx-auto max-w-5xl">{PAGES[page]()}</div>
           </main>
         )}

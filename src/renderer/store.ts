@@ -19,7 +19,9 @@ import type {
 import { tNow } from './i18n'
 import { sfx } from './sound'
 
-export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'session' | 'settings' | 'credits'
+export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'shaders' | 'session' | 'settings' | 'credits'
+/** Subabas das Configurações. */
+export type SettingsSection = 'memory' | 'hud' | 'playing' | 'interface' | 'advanced'
 
 export interface Toast {
   id: number
@@ -41,6 +43,8 @@ const DISPLAY_RECHECK_MS = { off: 5_000, other: 5 * 60 * 1000 }
 interface State {
   ready: boolean
   page: Page
+  /** Subaba aberta nas Configurações (null = a lista delas). */
+  settingsSection: SettingsSection | null
   appInfo: AppInfo | null
   config: AppConfig | null
   instances: InstanceView[]
@@ -77,6 +81,7 @@ interface State {
   closeDisplayNotice: () => void
 
   setPage: (page: Page) => void
+  setSettingsSection: (section: SettingsSection | null) => void
   init: () => Promise<void>
   notify: (kind: Toast['kind'], message: string) => void
   dismissToast: (id: number) => void
@@ -122,6 +127,7 @@ function withTimeout<T>(promise: Promise<T>, ms?: number): Promise<T> {
 export const useStore = create<State>((set, get) => ({
   ready: false,
   page: 'home',
+  settingsSection: null,
   appInfo: null,
   config: null,
   instances: [],
@@ -179,7 +185,8 @@ export const useStore = create<State>((set, get) => ({
     releaseStartup?.()
   },
 
-  setPage: (page) => set({ page }),
+  setPage: (page) => set({ page, settingsSection: null }),
+  setSettingsSection: (settingsSection) => set({ settingsSection }),
 
   notify: (kind, message) => {
     const id = ++toastId

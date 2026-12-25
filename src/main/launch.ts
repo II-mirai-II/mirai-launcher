@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { totalmem } from 'node:os'
+import { availableParallelism, release, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { generateArguments, LaunchPrecheck, MinecraftFolder, Version, type LaunchOption } from '@xmcl/core'
 import { syncGameLanguage } from '@shared/game-language'
+import { jvmArgs } from '@shared/jvm'
 import { autoMemoryMb } from '@shared/memory'
 import { offlineUuid } from '@shared/uuid'
 import type { Language } from '@shared/i18n'
@@ -13,7 +14,8 @@ import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
 import { applyDisplay } from './display'
 import { emit, runTask } from './events'
-import { applyClientDefaults } from './graphics'
+import { applyClientDefaults, chosenShader } from './graphics'
+import { applyHud } from './hud'
 import { applyKeybinds } from './keybinds'
 import { getInstance, isInstalled } from './instances'
 import { ensureJava } from './java'
@@ -23,6 +25,7 @@ import { readPackState } from './modpack'
 import { t } from './i18n'
 import { paths } from './paths'
 import { applySession, checkAccess, registerPlayer } from './session'
+import { ensureShader } from './shaders'
 import { readCapePng, readSkinPng } from './skin'
 
 let current: ChildProcess | null = null
@@ -136,16 +139,20 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       if (packState?.client) {
         progress('graphics', t('progress.graphics'))
         await applyDisplay(gamePath, log)
+        const shader = chosenShader(packState, cfg.shader)
+        if (shader) await ensureShader(gamePath, shader).catch((err: Error) => log(`⚠ ${t('log.shaderDownloadFailed', { shader: shader.name, error: err.message })}`))
         await applyClientDefaults({
           instanceDir: gamePath,
           state: packState,
           choice: cfg.graphicsTier,
+          shader: cfg.shader,
           minecraft: inst.minecraft,
           javaExe: java.runtime.path,
           benchmark: cfg.gpuBenchmark,
           log
         })
         await applyKeybinds(gamePath, packState, log)
+        await applyHud(gamePath, cfg.hud)
       }
     }
     await applyGameLanguage(gamePath, cfg.language)
@@ -165,6 +172,13 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       launcherBrand: 'MiraiLauncher',
       minMemory: Math.min(1024, maxMemory),
       maxMemory,
+      extraJVMArgs: jvmArgs({
+        ramBytes: totalmem(),
+        threads: availableParallelism(),
+        heapMb: maxMemory,
+        javaMajor: java.runtime.major,
+        osRelease: release()
+      }),
       ...(joinServer ? joinServerOptions(inst.minecraft, joinServer) : {}),
       yggdrasilAgent: { jar: authlibJar, server: session.apiRoot }
     }

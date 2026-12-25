@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
-import { GRAPHICS_PRESETS, isGraphicsPreset, PRESET_KEY, reasonText, type GraphicsChoice, type GraphicsPreset } from '@shared/graphics'
-import type { GraphicsStatus } from '@shared/types'
-import { Icon } from '../components/Icon'
-import { Badge, Button, Card, Field, PageHeader, Select, Toggle } from '../components/ui'
+import { useState, type ReactNode } from 'react'
+import { HUD_ITEMS, type HudConfig, type HudItem } from '@shared/hud'
+import { LANGUAGE_LABELS, LANGUAGES } from '@shared/i18n'
+import { HudPreview } from '../components/HudPreview'
+import { Icon, type IconName } from '../components/Icon'
 import { JavaCard } from '../components/JavaCard'
-import { benchmarkGpu } from '../gpu-benchmark'
+import { MenuButton } from '../components/MenuButton'
+import { Button, Card, Field, PageHeader, Toggle } from '../components/ui'
 import { setUiVolume, sfx } from '../sound'
-import { useT } from '../i18n'
-import { attempt, useStore } from '../store'
+import { useT, type Translator } from '../i18n'
+import { attempt, useStore, type SettingsSection } from '../store'
 
 /** Volume dos toques da interface: muda ao vivo enquanto arrasta, grava e toca uma amostra ao soltar. */
 function SoundCard() {
@@ -59,212 +60,188 @@ function SoundCard() {
   )
 }
 
-/**
- * Gráficos do modpack: a análise do PC (placa, processador, RAM, monitor), o nível recomendado e o que cada
- * nível aplica. Deixa trocar o nível, restaurar o recomendado e medir uma placa que a tabela não conhece.
- */
-function GraphicsCard() {
-  const choice = useStore((s) => s.config?.graphicsTier ?? 'auto')
-  const saveConfig = useStore((s) => s.saveConfig)
-  const [status, setStatus] = useState<GraphicsStatus | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [measuring, setMeasuring] = useState(false)
-  const [measureFailed, setMeasureFailed] = useState(false)
-  const t = useT()
-
-  useEffect(() => {
-    let alive = true
-    void window.mirai
-      .invoke('graphics:status')
-      .then((s) => alive && setStatus(s))
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [choice])
-
-  const label = (p: GraphicsPreset): string => t(PRESET_KEY[p])
-  const describe = (p: GraphicsPreset): string => {
-    const info = status?.presets[p]
-    if (!info) return ''
-    const rd = info.renderDistance ?? '?'
-    return info.enabled ? t('settings.presetLine', { shader: `${info.shader} ${info.profile}`, rd }) : t('settings.presetOff', { rd })
-  }
-  const detected = status?.detected
-  const hw = status?.hardware
-  const applied = status?.applied
-
-  const measure = async (): Promise<void> => {
-    if (!detected?.gpu) return
-    setMeasuring(true)
-    setMeasureFailed(false)
-    const score = await benchmarkGpu().catch(() => null)
-    if (score === null) setMeasureFailed(true)
-    else {
-      const s = await attempt(() => window.mirai.invoke('graphics:benchmark', { gpu: detected.gpu!, score }))
-      if (s) setStatus(s)
-    }
-    setMeasuring(false)
-  }
-
-  return (
-    <Card title={t('settings.graphics')} subtitle={t('settings.graphicsHint')}>
-      {!status ? (
-        <p className="text-sm text-muted">{t('settings.analyzing')}</p>
-      ) : !status.packHasGraphics ? (
-        <p className="text-sm text-muted">{t('settings.noPackGraphics')}</p>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted">{t('settings.thisPc')}</span>
-            {detected && <Badge tone="accent">{label(detected.preset)}</Badge>}
-            {hw?.laptop && <Badge>{t('settings.laptop')}</Badge>}
-          </div>
-          {detected && (
-            <ul className="space-y-0.5 text-xs text-muted">
-              {detected.reasons.map((r, i) => (
-                <li key={`${r.key}-${i}`}>{reasonText(r, t)}</li>
-              ))}
-              {hw && <li>{t('settings.cpuLine', { cpu: hw.cpu || '?', score: detected.scores.cpu })}</li>}
-              {hw && <li>{t('settings.ramThreads', { ram: (hw.ramMb / 1024).toFixed(0), threads: hw.threads })}</li>}
-              {hw?.display && (
-                <li>
-                  {t('settings.displayLine', { res: `${hw.display.width}×${hw.display.height}`, hz: hw.display.refreshHz })}
-                  {hw.vrr && ` · ${t(hw.vrr.on ? 'settings.vrrOn' : 'settings.vrrOff', { tech: hw.vrr.tech === 'gsync' ? 'G-Sync' : 'FreeSync' })}`}
-                </li>
-              )}
-              <li>{t('settings.budget', { budget: detected.scores.budget })}</li>
-              {detected.detailPreset !== detected.preset && <li>{t('settings.detailCap', { preset: label(detected.detailPreset) })}</li>}
-              {detected.hybrid && <li>{t('settings.hybrid')}</li>}
-            </ul>
-          )}
-          {detected && (detected.needsBenchmark || detected.scores.source === 'benchmark') && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
-              <span className="text-xs text-muted">
-                {measuring ? t('settings.benchmarking') : measureFailed ? t('settings.benchmarkFailed') : t('settings.benchmarkHint')}
-              </span>
-              <Button busy={measuring} onClick={() => void measure()}>
-                {detected.scores.source === 'benchmark' ? t('settings.benchmarkAgain') : t('settings.benchmark')}
-              </Button>
-            </div>
-          )}
-          <Field label={t('settings.quality')}>
-            <Select value={choice} onChange={(e) => void saveConfig({ graphicsTier: e.target.value as GraphicsChoice })}>
-              <option value="auto">
-                {t('settings.auto')}
-                {detected ? ` (${label(detected.preset)}: ${describe(detected.preset)})` : ''}
-              </option>
-              {GRAPHICS_PRESETS.map((p) => (
-                <option key={p} value={p}>
-                  {label(p)}: {describe(p)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <p className="text-xs text-muted">{t('settings.graphicsNote')}</p>
-          {applied && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
-              <span>
-                {applied.customized
-                  ? t('settings.customized', { shader: applied.shader })
-                  : t('settings.inUse', {
-                      what: applied.enabled ? t('settings.shaderProfile', { shader: applied.shader, profile: applied.profile }) : t('settings.shadersOff'),
-                      preset: isGraphicsPreset(applied.preset) ? label(applied.preset) : applied.preset
-                    })}
-              </span>
-              {applied.pendingRestore ? (
-                <span className="text-xs text-muted">{t('settings.restoreNext')}</span>
-              ) : (
-                <Button
-                  busy={busy}
-                  onClick={async () => {
-                    setBusy(true)
-                    const s = await attempt(() => window.mirai.invoke('graphics:restore'))
-                    if (s) setStatus(s)
-                    setBusy(false)
-                  }}
-                >
-                  {t('settings.restore')}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </Card>
-  )
-}
-
-export function Settings() {
+/** Memória do jogo: automática ou no controle. */
+function MemorySection() {
   const config = useStore((s) => s.config)!
   const appInfo = useStore((s) => s.appInfo)
   const saveConfig = useStore((s) => s.saveConfig)
   const [memory, setMemory] = useState(config.memoryMb)
   const t = useT()
   const shown = config.memoryAuto ? (appInfo?.autoMemoryMb ?? memory) : memory
+  return (
+    <Card subtitle={t('settings.memoryHint')}>
+      <div className="mb-4">
+        <Toggle checked={config.memoryAuto} onChange={(v) => void saveConfig({ memoryAuto: v })} label={t('settings.memoryAuto')} />
+        {appInfo && (
+          <p className="mt-2 text-xs text-muted">
+            {t('settings.memoryTotal', { ram: (appInfo.totalMemoryMb / 1024).toFixed(1) })}
+            {config.memoryAuto ? ` ${t('settings.memoryUse', { ram: (appInfo.autoMemoryMb / 1024).toFixed(0) })}` : ''}
+          </p>
+        )}
+      </div>
+      <Field label={`${(shown / 1024).toFixed(1)} GB`}>
+        <input
+          type="range"
+          min={1024}
+          max={16384}
+          step={512}
+          value={shown}
+          disabled={config.memoryAuto}
+          onChange={(e) => setMemory(Number(e.target.value))}
+          onMouseUp={() => void saveConfig({ memoryMb: memory })}
+          onKeyUp={() => void saveConfig({ memoryMb: memory })}
+          className="w-full accent-accent"
+        />
+      </Field>
+    </Card>
+  )
+}
 
+const HUD_ITEM_KEY = { fps: 'hud.fps', uso_cpu: 'hud.cpuUse', temp_cpu: 'hud.cpuTemp', uso_gpu: 'hud.gpuUse', temp_gpu: 'hud.gpuTemp' } as const satisfies Record<HudItem, string>
+
+/** Medidor de FPS: ligar, escolher o que aparece e clicar no lugar da tela. Vale na hora, com o jogo aberto ou não. */
+function HudSection() {
+  const hud = useStore((s) => s.config!.hud)
+  const running = useStore((s) => s.game.running)
+  const saveConfig = useStore((s) => s.saveConfig)
+  const t = useT()
+  const save = (patch: Partial<HudConfig>): void => void saveConfig({ hud: { ...hud, ...patch } })
+  const nothing = !HUD_ITEMS.some((k) => hud.show[k])
+  return (
+    <div className="grid items-start gap-5 md:grid-cols-[1fr_300px]">
+      <Card>
+        <HudPreview hud={hud} onPosition={(position) => save({ position, enabled: true })} />
+        <p className="mt-3 text-xs text-muted">{t('hud.previewHint')}</p>
+      </Card>
+      <div className="space-y-5">
+        <Card>
+          <Toggle checked={hud.enabled} onChange={(enabled) => save({ enabled })} label={t('hud.enable')} />
+          <p className="mt-2 text-xs text-muted">{t(running ? 'hud.live' : 'hud.nextLaunch')}</p>
+        </Card>
+        <Card title={t('hud.show')}>
+          <div className={`space-y-3 transition-opacity ${hud.enabled ? '' : 'opacity-60'}`}>
+            {HUD_ITEMS.map((k) => (
+              <Toggle key={k} checked={hud.show[k]} onChange={(v) => save({ show: { ...hud.show, [k]: v } })} label={t(HUD_ITEM_KEY[k])} />
+            ))}
+          </div>
+          {nothing && <p className="mt-3 text-xs text-warn">{t('hud.nothing')}</p>}
+          {hud.show.temp_cpu && <p className="mt-4 rounded-lg border border-line/70 bg-bg/60 px-3 py-2 text-xs leading-relaxed text-muted">{t('hud.cpuTempHint')}</p>}
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+/** Enquanto o jogo está aberto: bandeja do Windows e Discord. */
+function PlayingSection() {
+  const config = useStore((s) => s.config)!
+  const saveConfig = useStore((s) => s.saveConfig)
+  const t = useT()
+  return (
+    <div className="space-y-5">
+      <Card>
+        <Toggle checked={config.trayWhilePlaying} onChange={(v) => void saveConfig({ trayWhilePlaying: v })} label={t('settings.tray')} />
+        <p className="mt-2 text-xs text-muted">{t('settings.trayHint')}</p>
+      </Card>
+      <Card>
+        <Toggle checked={config.discordPresence} onChange={(v) => void saveConfig({ discordPresence: v })} label={t('settings.discord')} />
+        <p className="mt-2 text-xs text-muted">{t('settings.discordHint')}</p>
+      </Card>
+    </div>
+  )
+}
+
+/** Sons e idioma do launcher. */
+function InterfaceSection() {
+  const language = useStore((s) => s.config!.language)
+  const saveConfig = useStore((s) => s.saveConfig)
+  const t = useT()
+  return (
+    <div className="space-y-5">
+      <SoundCard />
+      <Card title={t('language.choose')} subtitle={t('settings.languageHint')}>
+        <div className="flex gap-2">
+          {LANGUAGES.map((l) => (
+            <Button key={l} variant={l === language ? 'primary' : 'secondary'} aria-pressed={l === language} onClick={() => void saveConfig({ language: l })}>
+              {LANGUAGE_LABELS[l]}
+            </Button>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+/** Java, versões beta e a pasta de dados. */
+function AdvancedSection() {
+  const config = useStore((s) => s.config)!
+  const appInfo = useStore((s) => s.appInfo)
+  const saveConfig = useStore((s) => s.saveConfig)
+  const t = useT()
+  return (
+    <div className="space-y-5">
+      <JavaCard />
+      <Card title={t('settings.neoforge')}>
+        <Toggle checked={config.showBetas} onChange={(v) => void saveConfig({ showBetas: v })} label={t('settings.betas')} />
+      </Card>
+      <Card title={t('settings.data')}>
+        <p className="selectable mb-3 break-all text-xs text-muted">{appInfo?.dataDir}</p>
+        <Button onClick={() => void attempt(() => window.mirai.invoke('app:open', { target: 'data' }))}>{t('settings.openData')}</Button>
+      </Card>
+    </div>
+  )
+}
+
+const SECTIONS = {
+  memory: { icon: 'memory', title: 'settings.memory', description: 'settings.memoryPage', view: () => <MemorySection /> },
+  hud: { icon: 'gauge', title: 'hud.title', description: 'hud.description', view: () => <HudSection /> },
+  playing: { icon: 'screen', title: 'settings.whilePlaying', description: 'settings.playingPage', view: () => <PlayingSection /> },
+  interface: { icon: 'volume', title: 'settings.interface', description: 'settings.interfacePage', view: () => <InterfaceSection /> },
+  advanced: { icon: 'tools', title: 'settings.advanced', description: 'settings.advancedPage', view: () => <AdvancedSection /> }
+} as const satisfies Record<SettingsSection, { icon: IconName; title: string; description: string; view: () => ReactNode }>
+
+/** O valor atual de cada subaba, embaixo do nome no botão. */
+function useDetails(t: Translator): Record<SettingsSection, string> {
+  const config = useStore((s) => s.config)!
+  const autoMb = useStore((s) => s.appInfo?.autoMemoryMb)
+  const gb = ((config.memoryAuto ? (autoMb ?? config.memoryMb) : config.memoryMb) / 1024).toFixed(1).replace(/\.0$/, '')
+  const { hud } = config
+  const items = HUD_ITEMS.filter((k) => hud.show[k]).length
+  return {
+    memory: t(config.memoryAuto ? 'settings.memoryAutoDetail' : 'settings.memoryDetail', { gb }),
+    hud: hud.enabled ? t.plural('hud.detail', items) : t('hud.off'),
+    playing: t('settings.playingDetail'),
+    interface: t('settings.interfaceDetail', { language: LANGUAGE_LABELS[config.language], volume: Math.round(config.uiVolume * 100) }),
+    advanced: t('settings.advancedDetail')
+  }
+}
+
+/** Configurações: uma lista de botões, como no menu inicial, e uma tela para cada assunto. */
+export function Settings() {
+  const section = useStore((s) => s.settingsSection)
+  const open = useStore((s) => s.setSettingsSection)
+  const setPage = useStore((s) => s.setPage)
+  const t = useT()
+  const details = useDetails(t)
+
+  if (section) {
+    const s = SECTIONS[section]
+    return (
+      <div data-section={section}>
+        <PageHeader title={t(s.title)} description={t(s.description)} onBack={() => open(null)} backTitle={t('settings.backTo')} />
+        {s.view()}
+      </div>
+    )
+  }
   return (
     <div>
       <PageHeader title={t('nav.settings')} description={t('settings.description')} />
-      <div className="space-y-5">
-        <Card title={t('settings.memory')} subtitle={t('settings.memoryHint')}>
-          <div className="mb-4">
-            <Toggle checked={config.memoryAuto} onChange={(v) => void saveConfig({ memoryAuto: v })} label={t('settings.memoryAuto')} />
-            {appInfo && (
-              <p className="mt-2 text-xs text-muted">
-                {t('settings.memoryTotal', { ram: (appInfo.totalMemoryMb / 1024).toFixed(1) })}
-                {config.memoryAuto ? ` ${t('settings.memoryUse', { ram: (appInfo.autoMemoryMb / 1024).toFixed(0) })}` : ''}
-              </p>
-            )}
-          </div>
-          <Field label={`${(shown / 1024).toFixed(1)} GB`}>
-            <input
-              type="range"
-              min={1024}
-              max={16384}
-              step={512}
-              value={shown}
-              disabled={config.memoryAuto}
-              onChange={(e) => setMemory(Number(e.target.value))}
-              onMouseUp={() => void saveConfig({ memoryMb: memory })}
-              onKeyUp={() => void saveConfig({ memoryMb: memory })}
-              className="w-full accent-accent"
-            />
-          </Field>
-        </Card>
-
-        <GraphicsCard />
-
-        <Card title={t('settings.whilePlaying')}>
-          <Toggle
-            checked={config.trayWhilePlaying}
-            onChange={(v) => void saveConfig({ trayWhilePlaying: v })}
-            label={t('settings.tray')}
-          />
-          <p className="mt-2 text-xs text-muted">{t('settings.trayHint')}</p>
-          <div className="mt-3">
-            <Toggle
-              checked={config.discordPresence}
-              onChange={(v) => void saveConfig({ discordPresence: v })}
-              label={t('settings.discord')}
-            />
-          </div>
-          <p className="mt-2 text-xs text-muted">{t('settings.discordHint')}</p>
-        </Card>
-
-        <SoundCard />
-
-        <Card title={t('settings.neoforge')}>
-          <Toggle checked={config.showBetas} onChange={(v) => void saveConfig({ showBetas: v })} label={t('settings.betas')} />
-        </Card>
-
-        <JavaCard />
-
-        <Card title={t('settings.data')}>
-          <p className="selectable mb-3 break-all text-xs text-muted">{appInfo?.dataDir}</p>
-          <Button onClick={() => void attempt(() => window.mirai.invoke('app:open', { target: 'data' }))}>{t('settings.openData')}</Button>
-        </Card>
-      </div>
+      <nav className="mx-auto mt-10 flex w-full max-w-[460px] flex-col gap-3">
+        <MenuButton icon="shaders" label={t('nav.shaders')} detail={t('settings.shadersDetail')} index={0} onClick={() => setPage('shaders')} />
+        {(Object.keys(SECTIONS) as SettingsSection[]).map((id, i) => (
+          <MenuButton key={id} icon={SECTIONS[id].icon} label={t(SECTIONS[id].title)} detail={details[id]} index={i + 1} onClick={() => open(id)} />
+        ))}
+      </nav>
     </div>
   )
 }

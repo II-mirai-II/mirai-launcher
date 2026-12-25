@@ -39,7 +39,7 @@ export function Button({ variant = 'secondary', busy, className = '', disabled, 
 export function Card({ title, subtitle, actions, children, className = '' }: { title?: string; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string }) {
   return (
     <section className={`rounded-2xl border border-line/80 bg-panel/80 p-5 shadow-[0_10px_40px_-24px_rgb(0_0_0/0.9)] backdrop-blur-md ${className}`}>
-      {(title || actions) && (
+      {(title || subtitle || actions) && (
         <header className="mb-4 flex items-start justify-between gap-4">
           <div>
             {title && <h2 className="text-base font-semibold">{title}</h2>}
@@ -53,16 +53,16 @@ export function Card({ title, subtitle, actions, children, className = '' }: { t
   )
 }
 
-/** Botão de voltar ao menu inicial (Esc faz o mesmo). */
-export function BackButton() {
+/** Botão de voltar ao menu inicial, ou a `onBack` numa tela interna (Esc faz o mesmo). */
+export function BackButton({ onBack, title }: { onBack?: () => void; title?: string }) {
   const setPage = useStore((s) => s.setPage)
   const t = useT()
   return (
     <button
       type="button"
       data-sfx="back"
-      onClick={() => setPage('home')}
-      title={t('nav.backToMenu')}
+      onClick={onBack ?? (() => setPage('home'))}
+      title={title ?? t('nav.backToMenu')}
       className="group inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-panel/80 pr-4 pl-3 text-sm text-muted backdrop-blur-md transition-all duration-200 ease-[var(--ease-out-soft)] hover:-translate-x-0.5 hover:border-accent/60 hover:text-ink active:scale-95"
     >
       <span className="text-base transition-transform duration-200 group-hover:-translate-x-0.5">←</span>
@@ -71,10 +71,19 @@ export function BackButton() {
   )
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+interface PageHeaderProps {
+  title: string
+  description?: ReactNode
+  actions?: ReactNode
+  /** Tela interna: para onde o Voltar leva, e o texto dele ao passar o mouse. */
+  onBack?: () => void
+  backTitle?: string
+}
+
+export function PageHeader({ title, description, actions, onBack, backTitle }: PageHeaderProps) {
   return (
     <div className="mb-7 flex items-start gap-5">
-      <BackButton />
+      <BackButton onBack={onBack} title={backTitle} />
       <div className="min-w-0 flex-1 pt-0.5">
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">{description}</p>}

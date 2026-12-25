@@ -21,9 +21,13 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | **Instala tudo** | Java (Eclipse Temurin, na pasta do launcher; o Java do sistema não é alterado), Minecraft, NeoForge e o modpack, conferindo o SHA-1 de cada arquivo. |
 | **Atualiza ao abrir** | Antes do menu, confere ao mesmo tempo se há launcher novo e modpack novo e instala os dois à vista, reabrindo sozinho. O **Jogar** confere o modpack de novo antes de abrir o jogo. Detalhes em [Atualização automática](#atualização-automática). |
 | **Nick, skin e capa** | Galeria do [SkinMC](https://skinmc.net) dentro do launcher, já na tela de boas-vindas e depois em Personalizar, por temas (`src/shared/gallery.ts`) ou busca, arquivo próprio (arrastar o PNG) e as 12 últimas usadas, com prévia 3D. O servidor de sessão do launcher leva skin e capa a todos os jogadores. |
-| **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis do Complementary Reimagined. O que o jogador muda no jogo continua dele, inclusive outro shader. Veja [Gráficos](#gráficos). |
+| **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis. O que o jogador muda no jogo continua dele, inclusive outro shader. Veja [Gráficos](#gráficos). |
+| **Shaders** | Oito shaders para escolher, com fotos do mesmo lugar do mundo para comparar lado a lado, e o nível recomendado de cada um para o PC. Veja [Shaders](#shaders). |
+| **Medidor de FPS** | Uma linha pequena no canto da tela do jogo, com FPS, uso e temperatura do processador e da placa de vídeo. Cada item e o lugar dele são escolhidos no launcher. Veja [Medidor de FPS](#medidor-de-fps). |
 | **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
 | **Memória automática** | RAM do jogo pela memória do PC: 4 GB → 3 GB, 6 GB → 4 GB, 8 GB → 5 GB, 12 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*. |
+| **Limpeza de memória sem engasgos** | Em PC com 16 GB ou mais e 8 threads ou mais, o jogo usa o ZGC do Java 21, que limpa a memória com o jogo rodando. Nos outros, segue o G1, que gasta menos memória. A regra e as medições estão em `src/shared/jvm.ts`. |
+| **Contorno de uma falha do Java** | O Java 21 tem um erro ([JDK-8374307](https://github.com/openjdk/jdk/pull/28966)) que, com muitos mods, deixa partes do jogo no modo lento nos primeiros minutos. O launcher passa `PerMethodRecompilationCutoff` e `PerBytecodeRecompilationCutoff` maiores, em todo PC, e o erro não aparece. |
 | **Jogar** | Abre o jogo já entrando no servidor do grupo (dá para desligar na tela *Jogar*). Enquanto o jogo está aberto, o launcher fica na bandeja do Windows (opcional). |
 | **Idioma** | Português ou inglês (botão 🌐 no menu). O jogo abre no mesmo idioma; quem escolher outro dentro do jogo continua com ele. |
 
@@ -33,16 +37,19 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 |---|---|
 | **Jogar** | Abrir o jogo e ver o console (saída do Minecraft e do launcher). |
 | **Personalizar** | Nick, skin e capa. |
+| **Shaders** | O nível de qualidade, os shaders com fotos para comparar e a análise deste PC. |
 | **Sessão** | De onde vêm as skins: só neste PC, hospedando na LAN, ou entrando na sessão de outro launcher ou de um servidor dedicado. Também tem o assistente de servidor dedicado. |
 | **Modpack** | Instalar e atualizar um modpack do GitHub, ou publicar o seu. |
 | **Versões** | Instalar Java e criar instâncias avulsas de Minecraft + NeoForge. |
-| **Configurações** | Gráficos, memória, bandeja, sons da interface e pasta de dados. |
+| **Configurações** | Uma tela para cada assunto: memória, medidor de FPS, durante o jogo (bandeja e Discord), sons e idioma, e avançado (Java, betas e pasta de dados). |
 
 ## Gráficos
 
-Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader, as opções de vídeo (`options.txt`) e as do Sodium (`sodium-options.json`) que o modpack definiu para esse nível em `client.presets`.
+Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e o shader do jogador, e aplica o shader, as opções de vídeo (`options.txt`) e as do Sodium (`sodium-options.json`) que o modpack definiu para esse nível em `client.presets`.
 
-| Nível | Shader (Complementary Reimagined) |
+O nível manda na distância, nas entidades e nas outras opções do jogo, e no perfil do shader. No Complementary, o padrão do pack:
+
+| Nível | Perfil do Complementary Reimagined |
 |---|---|
 | Ultra | HIGH |
 | Alto | MEDIUM |
@@ -51,9 +58,9 @@ Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader
 | Muito baixo | POTATO |
 | Mínimo | desligado |
 
-- **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e *Configurações* tem o botão para medir de novo.
+- **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e a página *Shaders* tem o botão para medir de novo.
 - **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Monitor de 120 Hz ou mais ganha um pouco de folga para FPS alto.
-- **Limite de FPS:** depende dos Hz do monitor e do G-Sync ou FreeSync. A regra fica em `src/shared/display.ts`, o que foi aplicado fica em `instância/.mirai-display.json`, e a linha do monitor em *Configurações › Gráficos* mostra se ele está ligado.
+- **Limite de FPS:** depende dos Hz do monitor e do G-Sync ou FreeSync. A regra fica em `src/shared/display.ts`, o que foi aplicado fica em `instância/.mirai-display.json`, e a linha do monitor na página *Shaders* mostra se ele está ligado.
   - **Abaixo de 120 Hz:** o dobro dos Hz (60 Hz → 120 FPS). Passar disso só gasta placa, e limitar nos próprios Hz aumentaria o atraso. Vale uma vez por cima do que o jogador tinha; depois, o que ele mudar fica.
   - **120 Hz ou mais, com G-Sync ou FreeSync ligado:** um pouco abaixo dos Hz (144 Hz → 140 FPS), fila de 1 quadro no Sodium e tela cheia quando a tecnologia só funciona assim. O launcher ajusta na hora, com o menu aberto, e mostra um aviso que só fecha no X.
   - **120 Hz ou mais, com ele desligado:** um aviso ensina a ligar e indica falar com o mirai para ter ajuda. O launcher não liga sozinho, por decisão do grupo. Ele percebe quando o jogador volta para a janela e faz o ajuste.
@@ -61,7 +68,33 @@ Ao clicar em **Jogar**, o launcher escolhe um nível para o PC e aplica o shader
   - A leitura é feita no driver da NVIDIA (NVAPI) ou da AMD (ADL), por `src/main/vrr-probe.ts`, e não muda nada nele. Vídeo Intel não é lido. Só a parte da NVIDIA foi testada num PC de verdade.
 - **Limites:** a VRAM e a RAM limitam o nível. O processador limita a distância de renderização e as entidades, e o shader fica no máximo um nível acima do nível do processador. Notebook também ganha um pouco de folga, porque esquenta e baixa o clock em sessões longas.
 - **Mudanças do jogador:** o launcher grava o que aplicou em `instância/.mirai-graphics.json`. Uma opção que o jogador mudou no jogo fica com ele; as outras seguem o nível. Fixar outro nível reaplica o shader do pack e as opções de vídeo, mas não troca, liga nem desliga um shader que o jogador escolheu. *Restaurar recomendado* volta tudo ao nível.
-- Em *Configurações › Gráficos* aparecem a análise deste PC, o nível escolhido e um seletor para fixar outro nível.
+
+## Shaders
+
+A página **Shaders** do menu tem duas escolhas:
+
+1. **Nível de qualidade:** automático ou um dos seis.
+2. **Shader:** cada um tem fotos do mesmo lugar do mundo, de dia, no fim da tarde e à noite, em cada nível. A foto grande tem uma divisória que o jogador arrasta para comparar com outro shader ou com o jogo sem shader.
+
+**Duas recomendações:** a geral, no alto da página, é a combinação padrão do pack (Complementary no nível deste PC), com um botão que volta a ela. A de cada shader é o maior nível em que ele deve passar de 60 FPS neste PC, ou de 85 em monitor de 120 Hz ou mais (`fitShader`, em `src/shared/shaders.ts`): ela parte do tempo por quadro medido numa GTX 1660 (`gpuMs`, no catálogo do pack), corrigido pela nota da placa e pela resolução, e respeita os limites de VRAM e de processador da análise. Shader que não passa disso nem no nível mais leve aparece como pesado.
+
+**O catálogo** vem do modpack (`client.shaders`, gerado do `shaders.json` de lá), então um shader novo ou um ajuste de nível chega sem versão nova do launcher. Só as fotos moram aqui, em `src/renderer/assets/shaders/<id>_<nível>_<cena>.avif`; shader sem foto aparece com um aviso no lugar dela.
+
+**De onde vem cada arquivo:**
+
+| Tipo | Como chega | Hoje |
+|---|---|---|
+| `pack` | Com o modpack, pelo link do Modrinth | Complementary, Photon, Bliss, Solas e Hysteria |
+| `download` | Do endereço oficial do autor, só para quem escolhe, com SHA-1 conferido | Eclipse e Derivative |
+| `page` | O autor só libera o download no site dele: o launcher abre a página e depois acha o arquivo na pasta Downloads, ou o jogador o aponta | iterationT |
+
+O launcher não hospeda nenhum shader. O que ele baixou fica anotado em `instância/.mirai-shaders.json`. Trocar de shader vale na próxima vez que o jogo abrir; cada shader guarda os ajustes que o jogador fez nele. Se o arquivo de um shader escolhido sumir, o jogo abre com o recomendado.
+
+## Medidor de FPS
+
+*Configurações › Medidor de FPS* liga o medidor, escolhe o lugar (cinco posições, numa prévia) e o que aparece: FPS, uso do processador, temperatura do processador, uso da placa de vídeo e temperatura dela, cada um à parte. Quem desenha é o mod do grupo, dentro do jogo; o launcher só grava `config/survivalplus-medidor.json` na instância (`src/shared/hud.ts`), e o jogo aplica a mudança em até 3 segundos, sem reabrir.
+
+A temperatura do processador só aparece com o MSI Afterburner, o HWiNFO ou o Core Temp aberto: o Windows não a informa a um programa comum.
 
 ## Teclas
 
@@ -107,7 +140,7 @@ O repositório do modpack precisa de um `mirai-pack.json` na raiz:
 - `path` é relativo à pasta da instância, sempre com `/`.
 - `overwrite: false` só baixa se o arquivo não existir (não pisa em configs locais).
 - `url` (https) é opcional, para arquivos fora do repositório (ex.: um mod no CDN do Modrinth ou um asset de Release; o GitHub limita arquivos a 100 MB).
-- `client` é opcional: resource packs ligados por padrão, níveis de gráficos (`presets`, `videoBaseline`) e o mapa de teclas (`keybinds`). O Survival Plus gera tudo isso com `node tools/build.mjs` (veja o README de lá).
+- `client` é opcional: resource packs ligados por padrão, níveis de gráficos (`presets`, `videoBaseline`), shaders para escolher (`shaders`) e o mapa de teclas (`keybinds`). O Survival Plus gera tudo isso com `node tools/build.mjs` (veja o README de lá).
 
 **Dono do modpack:** use a seção *Publicar o seu modpack* da aba Modpack. Escolha a pasta do repositório, preencha nome/versão/Minecraft/NeoForge e o launcher gera o `mirai-pack.json` com todos os hashes. Depois: `git add . && git commit && git push`. **Aumente a versão a cada publicação.** O Survival Plus não usa esse botão, porque tem o próprio script de build (o botão só enxerga arquivos locais e apagaria os links do Modrinth).
 

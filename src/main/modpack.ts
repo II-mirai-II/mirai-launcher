@@ -8,7 +8,7 @@ import { getConfig, readJsonFile, updateConfig, writeJsonAtomic } from './config
 import { downloadFile, fetchText, USER_AGENT } from './download'
 import { runTask } from './events'
 import { createInstance, findInstance, isInstalled, saveInstance, slugify } from './instances'
-import { PACK_FILE_NAME, PackError, resolveCommitSha, sha1Hex, validatePackManifest } from './modpack-core'
+import { CLIENT_FORMAT, PACK_FILE_NAME, PackError, resolveCommitSha, sha1Hex, validatePackManifest } from './modpack-core'
 import { generateManifest, syncPackFiles } from './modpack-sync'
 import { paths } from './paths'
 import { renameServerInFile } from './servers-dat'
@@ -137,6 +137,7 @@ export async function checkPack(): Promise<PackCheckResult> {
     state.repo === remote.repo &&
     state.ref === remote.ref &&
     state.manifestSha1 === remote.sha1 &&
+    (state.clientFormat ?? 1) === CLIENT_FORMAT &&
     inst !== null &&
     (await isInstalled(inst))
   ulog('info', `modpack: ${remote.manifest.name} ${remote.manifest.version} no GitHub, instalado ${state?.version ?? 'nenhum'}${upToDate ? '' : ' (atualizar)'} (${Date.now() - started} ms)`)
@@ -198,6 +199,7 @@ export async function syncPack(): Promise<PackSyncResult> {
       manifestSha1: sha1,
       files: outcome.managed,
       syncedAt: Date.now(),
+      clientFormat: CLIENT_FORMAT,
       ...(manifest.client ? { client: manifest.client } : {})
     }
     await writeJsonAtomic(join(instanceDir, STATE_FILE), state)
