@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { GRAPHICS_PRESETS, isGraphicsPreset, PRESET_KEY, reasonText, type GraphicsChoice, type GraphicsPreset } from '@shared/graphics'
 import { DEFAULT_SHADER } from '@shared/shaders'
-import type { GraphicsStatus, ShaderInfo } from '@shared/types'
+import type { GraphicsStatus, ShaderImport, ShaderInfo } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { ShaderStage } from '../components/ShaderStage'
 import { NO_SHADER, shaderImage, type Scene } from '../components/shaderImages'
@@ -104,15 +104,15 @@ function ShaderPanel({ shader, status, level, busy, onUse, onImport }: PanelProp
         {shader.source === 'page' && !shader.installed ? (
           <>
             <p className="text-xs text-muted">{t('shaders.pageHint', { shader: shader.name })}</p>
-            <Button variant="primary" className="w-full" onClick={external}>
-              <Icon name="external" className="h-4 w-4" />
+            <Button variant="primary" className="w-full" busy={busy} data-action="page" onClick={() => onImport('page')}>
+              {!busy && <Icon name="download" className="h-4 w-4" />}
               {t('shaders.openPage')}
             </Button>
             <div className="grid grid-cols-2 gap-2">
-              <Button busy={busy} onClick={() => onImport(false)}>
+              <Button disabled={busy} onClick={() => onImport('downloads')}>
                 {t('shaders.findDownload')}
               </Button>
-              <Button disabled={busy} onClick={() => onImport(true)}>
+              <Button disabled={busy} onClick={() => onImport('file')}>
                 {t('shaders.pickFile')}
               </Button>
             </div>
@@ -142,7 +142,7 @@ interface PanelProps {
   level: GraphicsPreset
   busy: boolean
   onUse: () => void
-  onImport: (pick: boolean) => void
+  onImport: (from: ShaderImport) => void
 }
 
 /** Miniatura de um shader: a mesma cena do palco, no nível que este PC usaria. */
@@ -331,13 +331,13 @@ export function Shaders() {
     }
     setBusy(false)
   }
-  const importFile = async (id: string, pick: boolean): Promise<void> => {
+  const importFile = async (id: string, from: ShaderImport): Promise<void> => {
     setBusy(true)
-    const s = await attempt(() => window.mirai.invoke('shaders:import', { id, pick }))
+    const s = await attempt(() => window.mirai.invoke('shaders:import', { id, from }))
     if (s) {
       setStatus(s)
       notify('ok', t('shaders.chosen', { shader: s.shaders.find((x) => x.id === id)?.name ?? id }))
-    } else if (s === null && !pick) notify('info', t('shaders.notFound'))
+    } else if (s === null && from === 'downloads') notify('info', t('shaders.notFound'))
     setBusy(false)
   }
 
@@ -424,7 +424,7 @@ export function Shaders() {
               level={levelFor(viewing)}
               busy={busy}
               onUse={() => void use(viewing.id)}
-              onImport={(pick) => void importFile(viewing.id, pick)}
+              onImport={(from) => void importFile(viewing.id, from)}
             />
           </div>
           <div className="mt-5 grid grid-cols-4 gap-3">

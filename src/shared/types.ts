@@ -472,6 +472,9 @@ export interface GraphicsStatus {
 }
 
 /** Um shader na página Shaders. */
+/** Shader que só sai no site do autor: pela página dele, pela pasta Downloads ou por um arquivo escolhido. */
+export type ShaderImport = 'page' | 'downloads' | 'file'
+
 export interface ShaderInfo {
   id: string
   name: string

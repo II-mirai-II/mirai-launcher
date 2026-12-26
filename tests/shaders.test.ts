@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { classifyHardware, vendorOf, type GraphicsChoice, type HardwareInfo } from '../src/shared/graphics'
 import { DEFAULT_HUD, hudFile, normalizeHud } from '../src/shared/hud'
-import { DEFAULT_SHADER, fitShader, SHADER_LEVELS } from '../src/shared/shaders'
+import { DEFAULT_SHADER, fitShader, sameSite, SHADER_LEVELS } from '../src/shared/shaders'
 import type { PackShader, PackState } from '../src/shared/types'
 import { validatePackManifest } from '../src/main/modpack-core'
 import { makeZip } from './helpers'
@@ -284,5 +284,17 @@ describe('medidor de FPS', () => {
   it('grava no formato do mod', () => {
     const file = JSON.parse(hudFile({ ...DEFAULT_HUD, enabled: true, position: 'baixo-direita' })) as Record<string, unknown>
     expect(file).toEqual({ ligado: true, posicao: 'baixo-direita', mostrar: DEFAULT_HUD.show })
+  })
+})
+
+describe('página do autor', () => {
+  it('só o site do autor abre dentro do launcher', () => {
+    const page = 'https://www.autor.cn/shaderpacks/12'
+    expect(sameSite('https://static.autor.cn/arquivo.zip?sign=1', page)).toBe(true)
+    expect(sameSite('https://www.autor.cn/', page)).toBe(true)
+    expect(sameSite('https://autor.cn.outro.com/', page)).toBe(false)
+    expect(sameSite('https://anuncio.com/', page)).toBe(false)
+    expect(sameSite('file:///C:/Windows', page)).toBe(false)
+    expect(sameSite('nada', 'nada')).toBe(false)
   })
 })

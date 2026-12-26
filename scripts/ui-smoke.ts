@@ -15,12 +15,14 @@
  * Shaders (escolher, comparar, cenas, níveis); com SMOKE_ZIPS=<pasta com os zips>, também aplica cada shader em cada
  * nível, como o Jogar faz, e grava o resultado em shaders-aplicados.json (usa a internet). As subabas de Configurações são sempre percorridas.
  */
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, type WebContentsView } from 'electron'
 import { createHash } from 'node:crypto'
-import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, normalize } from 'node:path'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
-import type { AppConfig, PackState, UpdateState } from '../src/shared/types'
+import type { AppConfig, PackShader, PackState, UpdateState } from '../src/shared/types'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -524,6 +526,77 @@ async function fakeShaderInstance(manifestPath: string): Promise<string> {
   return root
 }
 
+/**
+ * Shader que só sai no site do autor: primeiro o "Já baixei" (com a pasta dos zips no papel da Downloads), depois a janela
+ * da página, com um site de mentira: fechar sem baixar, um arquivo errado, um download que cai e o certo.
+ */
+async function importFromAuthor(root: string, shader: PackShader): Promise<void> {
+  const { importShader } = await import('../src/main/shaders')
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(what)
+    say(`ok: ${what}`)
+  }
+  const record = join(root, '.mirai-shaders.json')
+  const drop = (): void => {
+    const all = existsSync(record) ? (JSON.parse(readFileSync(record, 'utf8')) as Record<string, { file: string }>) : {}
+    if (all[shader.id]) rmSync(join(root, 'shaderpacks', all[shader.id].file), { force: true })
+    delete all[shader.id]
+    writeFileSync(record, JSON.stringify(all))
+  }
+  app.setPath('downloads', normalize(process.env.SMOKE_ZIPS!)) // com barra normal, o Chromium trava os downloads
+  check(await importShader(root, shader, 'downloads'), `${shader.id}: "Já baixei" achou o arquivo`)
+  const name = (JSON.parse(readFileSync(record, 'utf8')) as Record<string, { file: string }>)[shader.id].file
+  const good = readFileSync(join(root, 'shaderpacks', name))
+  drop()
+
+  const server = createServer((req, res) => {
+    const send = (body: Buffer, file: string): void => {
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': body.length, 'content-disposition': `attachment; filename="${file}"` })
+      if (req.url === '/cai') {
+        res.write(body.subarray(0, 1_000_000))
+        setTimeout(() => res.destroy(), 300)
+      } else res.end(body)
+    }
+    if (req.url === '/certo' || req.url === '/cai') send(good, name)
+    else if (req.url === '/errado') send(Buffer.from('isto não é um shader'), 'outro.zip')
+    else {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<a id="certo" href="/certo" target="_blank">a</a> <a id="errado" href="/errado">b</a> <a id="cai" href="/cai">c</a>')
+    }
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const fake = { ...shader, page: `http://127.0.0.1:${(server.address() as { port: number }).port}/` }
+  const main = BrowserWindow.getAllWindows()
+  app.on('window-all-closed', () => undefined) // sem isto, fechar a janela da página encerraria o teste
+  app.on('browser-window-created', (_e, w) => w.setPosition(-2000, 0))
+  const run = async (clicks: string[]): Promise<{ ok: boolean | string; text: string }> => {
+    const result = importShader(root, fake, 'page').then((v): boolean | string => v, (e: Error) => e.message)
+    await wait(1500)
+    const win = BrowserWindow.getAllWindows().find((w) => !main.includes(w))!
+    const page = (win.contentView.children[0] as WebContentsView).webContents
+    let text = ''
+    for (const id of clicks) {
+      await page.executeJavaScript(`document.getElementById('${id}').click()`)
+      // Acaba quando a janela fecha (baixou) ou a faixa avisa que o download parou.
+      for (const end = Date.now() + 20_000; Date.now() < end && !win.isDestroyed() && text !== L('shaders.pageRetry'); await wait(200)) {
+        text = await win.webContents.executeJavaScript("document.getElementById('s').textContent").catch(() => text)
+      }
+      if (id !== clicks.at(-1)) text = ''
+    }
+    if (!win.isDestroyed()) win.close()
+    return { ok: await result, text }
+  }
+  check((await run([])).ok === false, `${shader.id}: fechar a janela não instala nada`)
+  const wrong = await run(['errado'])
+  check(typeof wrong.ok === 'string' && !existsSync(join(root, 'shaderpacks', 'outro.zip')), `${shader.id}: arquivo errado recusado (${wrong.ok})`)
+  const cut = await run(['cai'])
+  check(cut.ok === false && cut.text.length > 0, `${shader.id}: download que cai avisa (${cut.text})`)
+  const right = await run(['cai', 'certo'])
+  check(right.ok === true && readFileSync(join(root, 'shaderpacks', name)).equals(good), `${shader.id}: a janela baixou e instalou o ${name}`)
+  check(!readdirSync(tmpdir()).some((n) => n.startsWith('mirai-shader-')), `${shader.id}: nada ficou na pasta temporária`)
+  server.close()
+}
+
 /** Aplica cada shader em cada nível, como o Jogar faz (baixando os que vêm do autor), e guarda o que ficou no Iris. */
 async function applyEveryShader(root: string): Promise<void> {
   const { applyClientDefaults } = await import('../src/main/graphics')
@@ -533,6 +606,7 @@ async function applyEveryShader(root: string): Promise<void> {
   const state = JSON.parse(readFileSync(join(root, '.mirai-pack-state.json'), 'utf8')) as PackState
   const result: Record<string, object> = {}
   for (const shader of shaderCatalog(state)) {
+    if (shader.source.type === 'page') await importFromAuthor(root, shader)
     const file = await ensureShader(root, shader)
     if (!file) {
       say(`${shader.id}: sem arquivo (o jogador baixa)`)

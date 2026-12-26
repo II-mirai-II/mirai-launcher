@@ -10,6 +10,7 @@ import type {
   GameLogLine,
   GameState,
   GraphicsStatus,
+  ShaderImport,
   Instance,
   InstanceView,
   JavaRuntimeInfo,
@@ -115,7 +116,7 @@ export interface IpcInvokeMap {
    * Shader que o autor só distribui no site dele: procura o arquivo na pasta Downloads (ou abre o seletor, com `pick`).
    * null = não achou, ou o jogador cancelou.
    */
-  'shaders:import': { req: { id: string; pick?: boolean }; res: GraphicsStatus | null }
+  'shaders:import': { req: { id: string; from: ShaderImport }; res: GraphicsStatus | null }
   /** Guarda a medição de uma placa fora da tabela (nota na escala GTX 1060 = 100). */
   'graphics:benchmark': { req: { gpu: string; score: number }; res: GraphicsStatus }
 

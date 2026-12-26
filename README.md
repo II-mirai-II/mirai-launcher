@@ -86,7 +86,7 @@ A página **Shaders** do menu tem duas escolhas:
 |---|---|---|
 | `pack` | Com o modpack, pelo link do Modrinth | Complementary, Photon, Bliss, Solas e Hysteria |
 | `download` | Do endereço oficial do autor, só para quem escolhe, com SHA-1 conferido | Eclipse e Derivative |
-| `page` | O autor só libera o download no site dele: o launcher abre a página e depois acha o arquivo na pasta Downloads, ou o jogador o aponta | iterationT |
+| `page` | O autor só libera o download no site dele, e não autoriza ninguém a republicar o arquivo. O launcher abre a página numa janela própria (`src/main/shader-page.ts`), mostra onde clicar, recebe o download, confere e instala. Quem clica, e passa pela verificação do site, é o jogador. Se o site mudar, sobram o *Já baixei* (procura na pasta Downloads) e o *Escolher .zip* | iterationT |
 
 O launcher não hospeda nenhum shader. O que ele baixou fica anotado em `instância/.mirai-shaders.json`. Trocar de shader vale na próxima vez que o jogo abrir; cada shader guarda os ajustes que o jogador fez nele. Se o arquivo de um shader escolhido sumir, o jogo abre com o recomendado.
 

@@ -1,19 +1,20 @@
 import { app, dialog } from 'electron'
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { shaderProfileOptions } from '@shared/graphics'
 import { SHADER_LEVELS } from '@shared/shaders'
-import type { PackShader, PackState } from '@shared/types'
+import type { PackShader, PackState, ShaderImport } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { downloadFile, hashFile } from './download'
 import { runTask } from './events'
 import { t } from './i18n'
+import { downloadFromPage } from './shader-page'
 import { readZipEntry } from './unzip'
 
 /**
  * Arquivos dos shaders do catálogo (client.shaders). Os do modpack já vêm na sincronização; aqui ficam os que só quem
- * escolhe recebe: baixados do endereço oficial do autor, ou, quando o autor só libera o download no site dele,
- * reconhecidos na pasta Downloads do jogador. Nada disso passa pelo nosso repositório.
+ * escolhe recebe: baixados do endereço oficial do autor, ou, quando o autor só libera o download no site dele, pela
+ * página dele aberta numa janela do launcher (shader-page.ts). Nada disso passa pelo nosso repositório.
  */
 
 const RECORD_FILE = '.mirai-shaders.json'
@@ -101,13 +102,24 @@ async function addShaderZip(instanceDir: string, shader: PackShader, from: strin
 }
 
 /**
- * Shader que o jogador baixa no site do autor. `pick` = abre o seletor de arquivos; senão, procura na pasta Downloads.
- * Devolve false quando não achou (ou o jogador cancelou).
+ * Shader que só sai no site do autor: `page` abre a página dele numa janela e recebe o download, `file` abre o seletor
+ * de arquivos e `downloads` procura na pasta Downloads. Devolve false quando não achou (ou o jogador desistiu).
  */
-export async function importShader(instanceDir: string, shader: PackShader, pick: boolean): Promise<boolean> {
+export async function importShader(instanceDir: string, shader: PackShader, how: ShaderImport): Promise<boolean> {
   if (shader.source.type !== 'page') return false
   let from: string | null
-  if (pick) {
+  if (how === 'page') {
+    from = await downloadFromPage(shader.page, shader.name)
+    if (!from) return false
+    try {
+      if (!(await isShaderZip(from, shader))) throw new Error(t('err.shaderZip', { shader: shader.name }))
+      await addShaderZip(instanceDir, shader, from)
+      return true
+    } finally {
+      await rm(dirname(from), { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+  if (how === 'file') {
     const r = await dialog.showOpenDialog({
       title: t('dialog.pickShader', { shader: shader.name }),
       defaultPath: app.getPath('downloads'),

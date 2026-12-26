@@ -76,3 +76,16 @@ export function fitShader(shader: PackShader, v: HardwareVerdict): ShaderFit {
   level = higher(minPreset(level, oneUp(v.cpuPreset)), 'muito-baixo')
   return { level, heavy: ms('muito-baixo') > HEAVY_MS || v.memoryCap === 'minimo', measured, fps }
 }
+
+/** www.exemplo.com e static.exemplo.com são o mesmo site. */
+export const sameSite = (a: string, b: string): boolean => {
+  const site = (url: string): string | null => {
+    try {
+      const { protocol, hostname } = new URL(url)
+      return /^https?:$/.test(protocol) ? hostname.split('.').slice(-2).join('.') : null
+    } catch {
+      return null
+    }
+  }
+  return site(a) !== null && site(a) === site(b)
+}

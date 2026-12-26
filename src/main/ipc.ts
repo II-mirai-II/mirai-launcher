@@ -192,11 +192,11 @@ const handlers: Handlers = {
     if (!(await ensureShader(dir, shader))) throw new Error(t('err.shaderNoFile', { shader: shader.name }))
     return useShader(dir, state, id)
   },
-  'shaders:import': async ({ id, pick }) => {
+  'shaders:import': async ({ id, from }) => {
     const { dir, state } = await activePack()
     const shader = shaderCatalog(state).find((s) => s.id === id)
     if (!dir || !shader) throw new Error(t('err.shaderUnknown'))
-    return (await importShader(dir, shader, pick === true)) ? useShader(dir, state, id) : null
+    return (await importShader(dir, shader, from)) ? useShader(dir, state, id) : null
   },
   'graphics:benchmark': async ({ gpu, score }) => {
     await updateConfig({ gpuBenchmark: { gpu, score, at: Date.now() } })
