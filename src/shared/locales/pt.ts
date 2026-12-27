@@ -762,7 +762,6 @@ export const pt = {
   'hud.detail.one': 'Ligado, {count} item',
   'hud.detail.other': 'Ligado, {count} itens',
   'settings.backTo': 'Voltar às configurações (Esc)',
-  'settings.shadersDetail': 'Qualidade e visual do jogo',
   'settings.memoryPage': 'Quanta memória RAM o jogo pode usar.',
   'settings.memoryAutoDetail': 'Automática, {gb} GB',
   'settings.memoryDetail': '{gb} GB',

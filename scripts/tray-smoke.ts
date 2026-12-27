@@ -13,6 +13,9 @@ import { join } from 'node:path'
 const dir = process.env.SMOKE_DIR
 if (!dir) throw new Error('Defina SMOKE_DIR.')
 mkdirSync(dir, { recursive: true })
+// Teste oculto e mudo (regra do usuário): a janela quem esconde é o mirai-pack/tools/janela.mjs.
+app.commandLine.appendSwitch('mute-audio')
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 app.setPath('appData', dir)
 const logFile = join(dir, 'tray-smoke.log')
 

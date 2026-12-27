@@ -229,7 +229,7 @@ Para testar sem publicar: `MIRAI_UPDATE_URL=<pasta HTTP com latest.yml>` troca a
 
 Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React), `src/shared` (tipos, contrato IPC e a lógica pura de gráficos, teclas e memória, coberta pelos testes em `tests/`), `src/session-server` (servidor de sessão; não depende do Electron).
 
-**Smoke tests reais** (rodam sob o Electron, com dados isolados em `SMOKE_DIR`; compile com `BUILD_SMOKE=1 npx electron-vite build`):
+**Smoke tests reais** (rodam sob o Electron, com dados isolados em `SMOKE_DIR`; compile com `BUILD_SMOKE=1 npx electron-vite build` e abra por `node ../mirai-pack/tools/janela.mjs -- node_modules/electron/dist/electron.exe out/main/<teste>.js`, que não mostra a janela na tela):
 
 | Script | O que cobre |
 |---|---|

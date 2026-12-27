@@ -220,7 +220,6 @@ function useDetails(t: Translator): Record<SettingsSection, string> {
 export function Settings() {
   const section = useStore((s) => s.settingsSection)
   const open = useStore((s) => s.setSettingsSection)
-  const setPage = useStore((s) => s.setPage)
   const t = useT()
   const details = useDetails(t)
 
@@ -237,9 +236,8 @@ export function Settings() {
     <div>
       <PageHeader title={t('nav.settings')} description={t('settings.description')} />
       <nav className="mx-auto mt-10 flex w-full max-w-[460px] flex-col gap-3">
-        <MenuButton icon="shaders" label={t('nav.shaders')} detail={t('settings.shadersDetail')} index={0} onClick={() => setPage('shaders')} />
         {(Object.keys(SECTIONS) as SettingsSection[]).map((id, i) => (
-          <MenuButton key={id} icon={SECTIONS[id].icon} label={t(SECTIONS[id].title)} detail={details[id]} index={i + 1} onClick={() => open(id)} />
+          <MenuButton key={id} icon={SECTIONS[id].icon} label={t(SECTIONS[id].title)} detail={details[id]} index={i} onClick={() => open(id)} />
         ))}
       </nav>
     </div>

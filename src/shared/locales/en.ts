@@ -764,7 +764,6 @@ export const en: Messages = {
   'hud.detail.one': 'On, {count} item',
   'hud.detail.other': 'On, {count} items',
   'settings.backTo': 'Back to settings (Esc)',
-  'settings.shadersDetail': 'Quality and look of the game',
   'settings.memoryPage': 'How much RAM the game can use.',
   'settings.memoryAutoDetail': 'Automatic, {gb} GB',
   'settings.memoryDetail': '{gb} GB',

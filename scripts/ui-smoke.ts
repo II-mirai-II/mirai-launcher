@@ -29,6 +29,9 @@ const shots = process.env.SHOTS_DIR
 if (!dir || !shots) throw new Error('Defina SMOKE_DIR e SHOTS_DIR.')
 mkdirSync(dir, { recursive: true })
 mkdirSync(shots, { recursive: true })
+// Teste oculto e mudo (regra do usuário): a janela quem esconde é o mirai-pack/tools/janela.mjs.
+app.commandLine.appendSwitch('mute-audio')
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 app.setPath('appData', dir)
 
 const logFile = join(shots, 'ui-smoke.log')
