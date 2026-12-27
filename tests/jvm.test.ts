@@ -6,7 +6,15 @@ const pc = { ramBytes: 15.9 * GIB, threads: 12, heapMb: 6144, javaMajor: 21, osR
 
 describe('coletor de lixo do Java', () => {
   it('PC de 16 GB usa o ZGC, com teto macio de memória', () => {
-    expect(gcArgs(pc)).toEqual(['-XX:+UseZGC', '-XX:+ZGenerational', '-XX:SoftMaxHeapSize=3712M'])
+    expect(gcArgs(pc)).toEqual(['-XX:+UseZGC', '-XX:+ZGenerational', '-XX:SoftMaxHeapSize=3712M', '-XX:ZUncommitDelay=20'])
+  })
+
+  it.each([
+    [5120, 3712],
+    [8192, 4864],
+    [12_288, 7424]
+  ])('limite de %d MB escolhido à mão: teto macio de %d MB', (heapMb, soft) => {
+    expect(gcArgs({ ...pc, heapMb })).toContain(`-XX:SoftMaxHeapSize=${soft}M`)
   })
 
   it('Java 24 ou mais novo não recebe a opção que deixou de existir', () => {
@@ -16,7 +24,7 @@ describe('coletor de lixo do Java', () => {
   it.each([
     ['pouca RAM', { ramBytes: 11.8 * GIB }],
     ['poucas threads', { threads: 4 }],
-    ['pouca memória para o jogo', { heapMb: 3072 }],
+    ['pouca memória para o jogo', { heapMb: 4096 }],
     ['Java antigo', { javaMajor: 17 }],
     ['Windows antigo', { osRelease: '10.0.16299' }]
   ])('%s: continua no G1', (_, change) => {

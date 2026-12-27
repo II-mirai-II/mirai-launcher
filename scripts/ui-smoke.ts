@@ -22,7 +22,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
-import type { AppConfig, PackShader, PackState, UpdateState } from '../src/shared/types'
+import type { AppConfig, AppInfo, PackShader, PackState, UpdateState } from '../src/shared/types'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -701,6 +701,41 @@ async function settingsFlow(win: BrowserWindow, shot: (name: string) => Promise<
     await waitFor(win, `document.querySelector('[data-section="${id}"]')`, `subaba ${id}`)
     await wait(500)
     await shot(`${i + 1}-${id}`)
+    if (id === 'memory') {
+      // Desligar o automático parte do valor recomendado; acima e abaixo dele, a tela explica; a memória que acaba vira aviso.
+      const info = await js<AppInfo>(`window.mirai.invoke('app:info')`)
+      const toggle = `document.querySelector('[data-section="memory"] input[type="checkbox"]').click()`
+      const hint = (key: MessageKey): string => `document.querySelector('[data-section="memory"]').textContent.includes(${JSON.stringify(L(key).split('{gb}')[0])})`
+      const slide = (mb: number): Promise<void> =>
+        js(`(() => {
+          const r = document.querySelector('[data-section="memory"] input[type="range"]')
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '${mb}')
+          r.dispatchEvent(new Event('input', { bubbles: true }))
+        })()`)
+      const release = `document.querySelector('[data-section="memory"] input[type="range"]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`
+      await js(toggle)
+      await waitFor(win, hint('settings.memoryRecommended'), 'ajuste à mão parte do recomendado')
+      const manual = await config()
+      if (manual.memoryAuto || manual.memoryMb !== info.autoMemoryMb) throw new Error(`o ajuste à mão começou em ${manual.memoryMb}, e não em ${info.autoMemoryMb}`)
+      await slide(info.maxMemoryMb + 4096)
+      await waitFor(win, hint('settings.memoryHigh'), 'aviso de memória demais')
+      await wait(300)
+      await js(release)
+      await wait(400)
+      if ((await config()).memoryMb !== info.maxMemoryMb) throw new Error(`o controle passou do máximo deste PC: ${(await config()).memoryMb}`)
+      await shot(`${i + 1}b-${id}-alta`)
+      await slide(1024)
+      await waitFor(win, hint('settings.memoryLow'), 'aviso de memória de menos')
+      await shot(`${i + 1}c-${id}-baixa`)
+      win.webContents.send('game:memory', { kind: 'system' })
+      await waitFor(win, `document.body.textContent.includes(${JSON.stringify(L('game.systemOutOfMemory'))})`, 'aviso de falta de memória no PC')
+      await wait(700)
+      await shot(`${i + 1}d-${id}-faltou`)
+      await js(toggle)
+      await wait(400)
+      if (!(await config()).memoryAuto) throw new Error('o automático não voltou')
+      say(`ok: memória automática em ${info.autoMemoryMb} MB, à mão até ${info.maxMemoryMb} MB`)
+    }
     if (id === 'hud') {
       if (!(await config()).hud.enabled) await js(`document.querySelector('[data-section="hud"] [role="switch"], [data-section="hud"] input[type="checkbox"]').click()`)
       await wait(300)

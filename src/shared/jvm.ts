@@ -4,7 +4,12 @@ const GIB = 1024 ** 3
 const ZGC_MIN_RAM = 15 * GIB
 /** O ZGC limpa em paralelo ao jogo, em threads próprias: com poucas, ele disputaria o processador com o jogo. */
 const ZGC_MIN_THREADS = 8
-const ZGC_MIN_HEAP_MB = 4096
+/** Com 4 GB, o ZGC não tem folga sobre os 2,8 GB que o modpack guarda: limpou 6 vezes mais e fez o jogo esperar 12 vezes. */
+const ZGC_MIN_HEAP_MB = 5120
+/** Onde o ZGC tenta ficar. Menos que isto e ele limpa sem parar (com 3,3 GB, o 1% mais lento caiu de 10 a 20%). */
+const ZGC_MIN_SOFT_MB = 3712
+/** Segundos sem uso até devolver memória ao Windows. O padrão do Java é 300. */
+const ZGC_RETURN_AFTER_S = 20
 /** Antes do Java 21, o ZGC não separa os objetos novos dos antigos e gasta bem mais processador. */
 const ZGC_MIN_JAVA = 21
 /** Windows 10 1803. Num mais antigo, o Java recusa o ZGC e o jogo nem abre. */
@@ -38,8 +43,10 @@ export interface JvmMachine {
  * Medido em 24/12/2026 (Ryzen 5 3600, GTX 1660, Complementary no Médio, voo na chuva): o pior quadro foi de uns 70 para
  * 35 a 49 ms, e o 0,1% mais lento, de 15 para 28 a 35 FPS. A média não muda.
  *
- * O preço é memória. O SoftMaxHeapSize pede ao ZGC para ficar em 60% do limite enquanto der: o processo foi de 5,2 para
- * 6,5 GB (sem ele, 8,2 GB). Por isso PC com menos de 16 GB continua no G1. Outros ajustes do G1 não mudaram nada.
+ * O preço é memória. O SoftMaxHeapSize pede ao ZGC para ficar em 60% do limite enquanto der, mas carregar o jogo passa
+ * disso e enche os 6 GB, que só voltavam ao Windows depois de 5 minutos: num PC de 16 GB, sobravam de 0,3 a 1,3 GB. Com
+ * o ZUncommitDelay em 20 s, sobram 2,8 GB, quase como no G1, com a mesma fluidez (27/12/2026, pack 2.3.0). O pico do
+ * carregamento continua, e por isso PC com menos de 16 GB segue no G1. Outros ajustes do G1 não mudaram nada.
  */
 export function gcArgs({ ramBytes, threads, heapMb, javaMajor, osRelease }: JvmMachine): string[] {
   const zgc =
@@ -53,7 +60,8 @@ export function gcArgs({ ramBytes, threads, heapMb, javaMajor, osRelease }: JvmM
     '-XX:+UseZGC',
     // Do Java 24 em diante só existe o modo com gerações, e a opção gera um aviso.
     ...(javaMajor < 24 ? ['-XX:+ZGenerational'] : []),
-    `-XX:SoftMaxHeapSize=${Math.round((heapMb * 0.6) / 128) * 128}M`
+    `-XX:SoftMaxHeapSize=${Math.max(ZGC_MIN_SOFT_MB, Math.round((heapMb * 0.6) / 128) * 128)}M`,
+    `-XX:ZUncommitDelay=${ZGC_RETURN_AFTER_S}`
   ]
 }
 

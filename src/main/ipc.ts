@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc'
-import { autoMemoryMb } from '@shared/memory'
+import { autoMemoryMb, maxMemoryMb } from '@shared/memory'
 import type { AppInfo, GraphicsStatus, PackState } from '@shared/types'
 import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
 import { createDedicatedServer } from './dedicated'
@@ -56,7 +56,8 @@ const handlers: Handlers = {
     platform: process.platform,
     defaultJavaMajor: DEFAULT_JAVA_MAJOR,
     totalMemoryMb: Math.round(totalmem() / 1024 / 1024),
-    autoMemoryMb: autoMemoryMb(totalmem())
+    autoMemoryMb: autoMemoryMb(totalmem()),
+    maxMemoryMb: maxMemoryMb(totalmem())
   }),
 
   'update:startup': () => waitStartupCheck(),

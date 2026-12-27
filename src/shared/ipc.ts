@@ -1,4 +1,5 @@
 import type { DisplayCheck } from './display'
+import type { MemoryFailure } from './memory'
 import type { MinecraftNeoForgeGroup } from './neoforge'
 import type {
   AppConfig,
@@ -147,6 +148,8 @@ export interface IpcEventMap {
   'task:progress': ProgressEvent
   'game:log': GameLogLine
   'game:state': GameState
+  /** O jogo fechou porque a memória acabou: a dele ('game') ou a do PC ('system'). */
+  'game:memory': { kind: MemoryFailure }
   'session:peers': DiscoveredHost[]
   'update:state': UpdateState
 }

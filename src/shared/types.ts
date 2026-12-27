@@ -421,6 +421,8 @@ export interface AppInfo {
   totalMemoryMb: number
   /** RAM que o modo automático dá ao jogo nesta máquina. */
   autoMemoryMb: number
+  /** O máximo que o ajuste à mão oferece nesta máquina. */
+  maxMemoryMb: number
 }
 
 /** Situação dos gráficos para a tela de configurações. */

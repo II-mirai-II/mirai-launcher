@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream'
 import { generateArguments, LaunchPrecheck, MinecraftFolder, Version, type LaunchOption } from '@xmcl/core'
 import { syncGameLanguage } from '@shared/game-language'
 import { jvmArgs } from '@shared/jvm'
-import { autoMemoryMb } from '@shared/memory'
+import { autoMemoryMb, manualMemoryMb, memoryFailure, type MemoryFailure } from '@shared/memory'
 import { offlineUuid } from '@shared/uuid'
 import type { Language } from '@shared/i18n'
 import type { GameState, ServerAccess } from '@shared/types'
@@ -50,17 +50,22 @@ function log(line: string, stream: 'stdout' | 'stderr' | 'launcher' = 'launcher'
   emit('game:log', { stream, line })
 }
 
-function pipeLines(source: Readable | null, stream: 'stdout' | 'stderr'): void {
+function pipeLines(source: Readable | null, stream: 'stdout' | 'stderr', onLine: (line: string) => void): void {
   if (!source) return
   let buffer = ''
   source.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8')
     const lines = buffer.split(/\r?\n/)
     buffer = lines.pop() ?? ''
-    for (const line of lines) log(line, stream)
+    for (const line of lines) {
+      log(line, stream)
+      onLine(line)
+    }
   })
   source.on('end', () => {
-    if (buffer) log(buffer, stream)
+    if (!buffer) return
+    log(buffer, stream)
+    onLine(buffer)
   })
 }
 
@@ -159,7 +164,7 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
 
     progress('launch', t('progress.launch', { minecraft: inst.minecraft, neoforge: inst.neoforge }))
     const auto = inst.memoryMb === undefined && cfg.memoryAuto
-    const maxMemory = inst.memoryMb ?? (cfg.memoryAuto ? autoMemoryMb(totalmem()) : cfg.memoryMb)
+    const maxMemory = inst.memoryMb ?? (cfg.memoryAuto ? autoMemoryMb(totalmem()) : manualMemoryMb(cfg.memoryMb, totalmem()))
     log(t(auto ? 'log.memoryAuto' : 'log.memory', { gb: (maxMemory / 1024).toFixed(1) }))
     const options: LaunchOption = {
       gamePath,
@@ -197,8 +202,12 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
 
     current = child
     currentInstanceId = inst.id
-    pipeLines(child.stdout, 'stdout')
-    pipeLines(child.stderr, 'stderr')
+    let outOfMemory: MemoryFailure | null = null
+    const watchMemory = (line: string): void => {
+      outOfMemory ??= memoryFailure(line)
+    }
+    pipeLines(child.stdout, 'stdout', watchMemory)
+    pipeLines(child.stderr, 'stderr', watchMemory)
     log(t('log.started', { pid: child.pid ?? '?', session: session.apiRoot }))
     emit('game:state', gameState())
 
@@ -208,6 +217,8 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       current = null
       currentInstanceId = null
       emit('game:state', gameState())
+      // Fechou por falta de memória: diz o que houve, em vez de o launcher só voltar à tela.
+      if (code !== 0 && outOfMemory) emit('game:memory', { kind: outOfMemory })
     })
     return null
   })

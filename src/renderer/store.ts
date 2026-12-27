@@ -280,6 +280,7 @@ export const useStore = create<State>((set, get) => ({
       set((s) => ({ logs: s.logs.length >= MAX_LOG_LINES ? [...s.logs.slice(-MAX_LOG_LINES + 200), line] : [...s.logs, line] }))
     )
     window.mirai.on('game:state', (game) => set({ game }))
+    window.mirai.on('game:memory', ({ kind }) => get().notify('error', tNow(kind === 'game' ? 'game.outOfMemory' : 'game.systemOutOfMemory')))
     window.mirai.on('session:peers', (peers) => set({ peers }))
     window.mirai.on('update:state', (update) => set({ update }))
 

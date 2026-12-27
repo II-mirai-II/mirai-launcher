@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { HUD_ITEMS, type HudConfig, type HudItem } from '@shared/hud'
 import { LANGUAGE_LABELS, LANGUAGES } from '@shared/i18n'
+import { MEMORY_MIN_MB, MEMORY_STEP_MB, manualMemoryMb } from '@shared/memory'
 import { HudPreview } from '../components/HudPreview'
 import { Icon, type IconName } from '../components/Icon'
 import { JavaCard } from '../components/JavaCard'
@@ -60,18 +61,27 @@ function SoundCard() {
   )
 }
 
-/** Memória do jogo: automática ou no controle. */
+const gigabytes = (mb: number): string => (mb / 1024).toFixed(1).replace(/\.0$/, '')
+
+/** Memória do jogo: automática ou no controle, que só oferece o que este PC e o modpack aguentam. */
 function MemorySection() {
   const config = useStore((s) => s.config)!
   const appInfo = useStore((s) => s.appInfo)
   const saveConfig = useStore((s) => s.saveConfig)
-  const [memory, setMemory] = useState(config.memoryMb)
+  const totalBytes = (appInfo?.totalMemoryMb ?? 16_384) * 1024 ** 2
+  const [memory, setMemory] = useState(() => manualMemoryMb(config.memoryMb, totalBytes))
   const t = useT()
-  const shown = config.memoryAuto ? (appInfo?.autoMemoryMb ?? memory) : memory
+  const auto = appInfo?.autoMemoryMb ?? memory
+  const shown = config.memoryAuto ? auto : memory
+  // O ajuste à mão parte do valor automático, não de um número guardado de outra vez.
+  const toggle = (memoryAuto: boolean): void => {
+    if (!memoryAuto) setMemory(auto)
+    void saveConfig(memoryAuto ? { memoryAuto } : { memoryAuto, memoryMb: auto })
+  }
   return (
     <Card subtitle={t('settings.memoryHint')}>
       <div className="mb-4">
-        <Toggle checked={config.memoryAuto} onChange={(v) => void saveConfig({ memoryAuto: v })} label={t('settings.memoryAuto')} />
+        <Toggle checked={config.memoryAuto} onChange={toggle} label={t('settings.memoryAuto')} />
         {appInfo && (
           <p className="mt-2 text-xs text-muted">
             {t('settings.memoryTotal', { ram: (appInfo.totalMemoryMb / 1024).toFixed(1) })}
@@ -79,12 +89,15 @@ function MemorySection() {
           </p>
         )}
       </div>
-      <Field label={`${(shown / 1024).toFixed(1)} GB`}>
+      <Field
+        label={`${(shown / 1024).toFixed(1)} GB`}
+        hint={config.memoryAuto ? undefined : t(memory > auto ? 'settings.memoryHigh' : memory < auto ? 'settings.memoryLow' : 'settings.memoryRecommended', { gb: gigabytes(auto) })}
+      >
         <input
           type="range"
-          min={1024}
-          max={16384}
-          step={512}
+          min={MEMORY_MIN_MB}
+          max={appInfo?.maxMemoryMb ?? memory}
+          step={MEMORY_STEP_MB}
           value={shown}
           disabled={config.memoryAuto}
           onChange={(e) => setMemory(Number(e.target.value))}
@@ -204,7 +217,9 @@ const SECTIONS = {
 function useDetails(t: Translator): Record<SettingsSection, string> {
   const config = useStore((s) => s.config)!
   const autoMb = useStore((s) => s.appInfo?.autoMemoryMb)
-  const gb = ((config.memoryAuto ? (autoMb ?? config.memoryMb) : config.memoryMb) / 1024).toFixed(1).replace(/\.0$/, '')
+  const totalMb = useStore((s) => s.appInfo?.totalMemoryMb)
+  const manual = totalMb ? manualMemoryMb(config.memoryMb, totalMb * 1024 ** 2) : config.memoryMb
+  const gb = gigabytes(config.memoryAuto ? (autoMb ?? manual) : manual)
   const { hud } = config
   const items = HUD_ITEMS.filter((k) => hud.show[k]).length
   return {
