@@ -42,6 +42,8 @@ export interface JvmMachine {
  * O G1 para o jogo inteiro enquanto limpa a memória, e cada parada é um engasgo. O ZGC limpa com o jogo rodando.
  * Medido em 24/12/2026 (Ryzen 5 3600, GTX 1660, Complementary no Médio, voo na chuva): o pior quadro foi de uns 70 para
  * 35 a 49 ms, e o 0,1% mais lento, de 15 para 28 a 35 FPS. A média não muda.
+ * Repetido em 28/12/2026, na base do mirai ligada a um servidor, com o horizonte (duas vezes cada, alternando): a média
+ * empatou de novo (124 no ZGC, 127 no G1), e os piores quadros foram de 21 a 31 ms no ZGC e de 36 a 63 ms no G1.
  *
  * O preço é memória. O SoftMaxHeapSize pede ao ZGC para ficar em 60% do limite enquanto der, mas carregar o jogo passa
  * disso e enche os 6 GB, que só voltavam ao Windows depois de 5 minutos: num PC de 16 GB, sobravam de 0,3 a 1,3 GB. Com

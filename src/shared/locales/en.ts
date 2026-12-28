@@ -901,7 +901,7 @@ export const en: Messages = {
   'horizons.lowVram': 'Low video memory',
   'horizons.lowRam': 'Low PC memory',
   'horizons.mapTitle': 'Map on this computer',
-  'horizons.mapHint': 'The terrain sent by the server is kept here. The first time it arrives little by little; after that, it shows up right away.',
+  'horizons.mapHint': 'The terrain sent by the server is kept here. The first time, the game runs heavier for about 3 minutes while it arrives. After that, it shows up right away.',
   'horizons.mapSize': '{size} stored',
   'horizons.mapEmpty': 'Nothing stored yet',
   'horizons.mapClear': 'Delete the map',

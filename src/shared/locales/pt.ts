@@ -899,7 +899,7 @@ export const pt = {
   'horizons.lowVram': 'Pouca memória de vídeo',
   'horizons.lowRam': 'Pouca memória no PC',
   'horizons.mapTitle': 'Mapa neste computador',
-  'horizons.mapHint': 'O terreno que o servidor envia fica guardado aqui. Na primeira vez ele chega aos poucos; depois, aparece na hora.',
+  'horizons.mapHint': 'O terreno que o servidor envia fica guardado aqui. Na primeira vez, o jogo fica mais pesado por uns 3 minutos, enquanto ele chega. Depois, aparece na hora.',
   'horizons.mapSize': '{size} guardados',
   'horizons.mapEmpty': 'Nada guardado ainda',
   'horizons.mapClear': 'Apagar o mapa',

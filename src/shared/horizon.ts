@@ -10,7 +10,7 @@
 
 import { lossHere, scaledMs, type UpscaleStep } from './fluidity'
 import { GRAPHICS_PRESETS, type GraphicsPreset, type HardwareVerdict, type PcPower, type PresetPolicy } from './graphics'
-import { cpuMsHere, DEFAULT_SHADER, exactFps, floorFps, gpuMsHere, nearGoal, roundFps } from './shaders'
+import { cpuMsHere, DEFAULT_SHADER, exactFps, floorFps, gpuMsHere, nearGoal, roundFps, SHADER_CPU_MS } from './shaders'
 import type { MeasuredTable, PackFluidity, PackHorizon, PackShader, SettingMap } from './types'
 
 export const HORIZON_QUALITIES = ['minima', 'baixa', 'media', 'alta'] as const
@@ -108,13 +108,17 @@ export function frameMs(h: PackHorizon, { shader, level, scale = 100, fluidity }
   return scaledMs(ms, scale, plain ? null : shader.id, fluidity)
 }
 
-/** O que o horizonte acrescenta ao processador de referência, por quadro: ele também decide o que desenhar de longe. */
-const horizonCpuMs = (h: PackHorizon, view: HorizonView | null): number => (view ? interpolate(h.cost.cpuMs[view.quality], view.distance) : 0)
+/**
+ * O que muda no processador de referência, por quadro: o horizonte também decide o que desenhar de longe, e sem shader
+ * o mundo é desenhado uma vez só.
+ */
+const extraCpuMs = (h: PackHorizon, { shader, level }: HorizonShader, view: HorizonView | null): number =>
+  (view ? interpolate(h.cost.cpuMs[view.quality], view.distance) : 0) - (shader === null || level === 'minimo' ? SHADER_CPU_MS : 0)
 
 /** FPS esperado neste PC, em lugar pesado (null = sem medição do shader ou sem nota da placa). */
 export function exactHorizonFps(h: PackHorizon, pc: PcPower, on: HorizonShader, renderDistance: number, view: HorizonView | null): number | null {
   const ms = frameMs(h, on, renderDistance, view)
-  return ms === null || pc.scores.gpu === null ? null : exactFps(ms, pc, horizonCpuMs(h, view))
+  return ms === null || pc.scores.gpu === null ? null : exactFps(ms, pc, extraCpuMs(h, on, view))
 }
 /** O mesmo, como aparece na tela. */
 export function horizonFps(...args: Parameters<typeof exactHorizonFps>): number | null {
@@ -163,7 +167,7 @@ function limitsOf(h: PackHorizon, v: HardwareVerdict, ctx: HorizonContext, on: H
   const [withIt, without] = [exactHorizonFps(h, v, on, pair.renderDistance, pair), exactHorizonFps(h, v, on, ctx.renderDistance(on.level), null)]
   if (withIt === null || without === null) out.push('gpu')
   else if (withIt < floorFps(v) && withIt * TOLERABLE_LOSS < without) {
-    out.push(cpuMsHere(v, horizonCpuMs(h, pair)) > gpuMsHere(frameMs(h, on, pair.renderDistance, pair)!, v) ? 'cpu' : 'gpu')
+    out.push(cpuMsHere(v, extraCpuMs(h, on, pair)) > gpuMsHere(frameMs(h, on, pair.renderDistance, pair)!, v) ? 'cpu' : 'gpu')
   }
   const vram = v.gpu && !v.gpu.integrated ? v.gpu.gpu.vramMb : null
   if (vram !== null && vram < interpolate(h.cost.vramMb[pair.quality], pair.distance)) out.push('vram')
@@ -201,8 +205,12 @@ export function fitHorizon(h: PackHorizon, v: HardwareVerdict, ctx: HorizonConte
 
 // ---------------------------------------------------------------- configuração do mod
 
-/** Metade dos núcleos, como o padrão do mod, com um teto: o resto é do jogo e do Windows. */
-export const horizonThreads = (threads: number): number => Math.min(6, Math.max(1, Math.floor(threads / 2)))
+/**
+ * Um quarto dos núcleos lógicos para montar o horizonte, no máximo 4. O padrão do mod é a metade, mas na primeira vez,
+ * com o mapa chegando, isso tirava do jogo de 20 a 30% dos quadros e só adiantava o mapa em 20% (6 contra 3 num Ryzen 5
+ * 3600, 28/12/2026). As outras chaves que aliviam a primeira vez vêm do pack (`config.always` do horizontes.json).
+ */
+export const horizonThreads = (threads: number): number => Math.min(4, Math.max(1, Math.floor(threads / 4)))
 
 /** Todas as chaves que o launcher grava para um par. `shader` = o que está em uso (null = nenhum). */
 export function horizonSettings(h: PackHorizon, pair: HorizonView, shader: string | null, threads: number): SettingMap {

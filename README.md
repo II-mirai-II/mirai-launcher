@@ -105,10 +105,10 @@ O launcher não hospeda nenhum shader. O que ele baixou fica anotado em `instân
 
 A página **Horizontes** liga e configura o [Distant Horizons](https://modrinth.com/mod/distanthorizons), que desenha o terreno a quilômetros com um modelo simplificado. Vem desligado, e quem não liga não baixa nada.
 
-**O par.** O horizonte e a distância de renderização do jogo usam a mesma placa e o mesmo processador, então o launcher escolhe os dois juntos. O que as medições mostraram, na GTX 1660 com o Complementary no Médio:
+**O par.** O horizonte e a distância de renderização do jogo usam a mesma placa e o mesmo processador, então o launcher escolhe os dois juntos. O que as medições mostraram, na GTX 1660 com o Complementary (28/12/2026, já com as correções do mod do grupo):
 
-- **a qualidade do horizonte é o que pesa:** 1,5 ms por quadro na Mínima, 3,6 na Baixa, 4,4 na Média e 6,7 na Alta, que também cobra mais do processador;
-- **a distância quase não pesa:** de 2 para 4 km, no máximo 1,2 ms;
+- **a qualidade do horizonte é o que pesa:** 1 ms por quadro na Mínima, 2,4 na Baixa, 2,9 na Média e 4,9 na Alta, que também cobra mais do processador;
+- **a distância quase não pesa:** de 2 para 4 km, uns 4% dos quadros;
 - **a distância de renderização em 8 ou 10 dá o mesmo FPS;** em 12, o jogo engasga mais em movimento. Por isso ela fica em até 10. A exceção é o par mais bonito, que só cabe em PC forte.
 
 **A sugestão** (`fitHorizon`, em `src/shared/horizon.ts`) segue a mesma meta dos gráficos, contando a placa e o processador. Ela testa os pares do pack (`steps`), do mais bonito ao mais leve:

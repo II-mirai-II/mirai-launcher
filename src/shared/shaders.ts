@@ -36,10 +36,13 @@ const CLOSE_ENOUGH = 0.9
 export const HEAVY_MS = 22
 /**
  * Tempo do processador por quadro num lugar pesado do pack, com shader, num Ryzen 5 3600 (nota 95 em hardware-score.ts):
- * de 4,1 a 5,2 ms na base do mirai, girando a câmera, com a imagem a 50% para a placa sobrar (28/12/2026). Meça sempre
- * sem VSync: com ele, o quadro espera o monitor, e o processador parece mais lento do que é.
+ * de 5,4 a 5,9 ms na base do mirai, em sobrevivência, com a interface e as criaturas, ligado a um servidor e com a
+ * imagem a 50% para a placa sobrar (28/12/2026). No modo espectador são 4 a 5: menos do que se joga de verdade. Meça
+ * sempre sem VSync: com ele, o quadro espera o monitor, e o processador parece mais lento do que é.
  */
-const CPU_MS = 5
+const CPU_MS = 5.6
+/** Quanto disso é do shader: ele desenha o mundo de novo para as sombras. Sem shader, a mesma cena dá 326 FPS. */
+export const SHADER_CPU_MS = 2.1
 const REFERENCE_CPU = 95
 
 export interface ShaderFit {

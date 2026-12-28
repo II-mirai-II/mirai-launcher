@@ -36,7 +36,7 @@ const perQuality = <T>(minima: T, baixa: T, media: T, alta: T): Record<'minima' 
 const near = (scale: number, ...[one, two, four]: number[]): Record<string, MeasuredTable> =>
   Object.fromEntries([['8', 1], ['12', 0.8]].map(([rd, k]) => [rd, { '64': one * scale * Number(k), '128': two * scale * Number(k), '256': four * scale * Number(k) }]))
 const cost = (scale: number): PackHorizon['cost']['shader'] => ({
-  renderDistance: { '6': -1.4, '8': -1, '10': -0.5, '12': 0 },
+  renderDistance: { '6': -1.6, '8': -1.3, '10': -1.1, '12': -0.6 },
   horizon: perQuality(near(scale, 1, 1.4, 2), near(scale, 1.4, 2, 3), near(scale, 2, 3, 5), near(scale, 3, 5, 9))
 })
 const MOD: PackHorizon = {
@@ -87,12 +87,12 @@ describe('conta do custo', () => {
 
   it('soma o shader, a distância de renderização e o horizonte, com o peso de cada shader', () => {
     const view = { distance: 128, quality: 'media' } as const
-    expect(frameMs(MOD, { shader: COMP, level: 'medio' }, 12, null)).toBeCloseTo(7.8)
-    expect(frameMs(MOD, { shader: COMP, level: 'medio' }, 8, view)).toBeCloseTo(7.8 - 1 + 3)
-    expect(frameMs(MOD, { shader: shader('pesado', [9, 9, 9, 9, 9]), level: 'medio' }, 8, view)).toBeCloseTo(9 - 1 + 6)
+    expect(frameMs(MOD, { shader: COMP, level: 'medio' }, 12, null)).toBeCloseTo(7.8 - 0.6)
+    expect(frameMs(MOD, { shader: COMP, level: 'medio' }, 8, view)).toBeCloseTo(7.8 - 1.3 + 3)
+    expect(frameMs(MOD, { shader: shader('pesado', [9, 9, 9, 9, 9]), level: 'medio' }, 8, view)).toBeCloseTo(9 - 1.3 + 6)
     // Sem shader, a base é outra, seja pelo nível, seja porque o jogador o desligou.
-    expect(frameMs(MOD, { shader: COMP, level: 'minimo' }, 8, view)).toBeCloseTo(3 - 1 + 1.8)
-    expect(frameMs(MOD, { shader: null, level: 'medio' }, 12, null)).toBeCloseTo(3)
+    expect(frameMs(MOD, { shader: COMP, level: 'minimo' }, 8, view)).toBeCloseTo(3 - 1.3 + 1.8)
+    expect(frameMs(MOD, { shader: null, level: 'medio' }, 12, null)).toBeCloseTo(3 - 0.6)
   })
 
   it('o horizonte custa conforme a distância de renderização, com a reta entre as medidas', () => {
@@ -150,8 +150,9 @@ describe('sugestão para o PC', () => {
 
   it('números do jogador: valem como estão, e só o nível automático acompanha', () => {
     const own: HorizonConfig = { ...DEFAULT_HORIZON, distance: 256, quality: 'media', renderDistance: 10 }
-    expect(fit(PC, {}, own)).toMatchObject({ distance: 256, quality: 'media', renderDistance: 10, level: 'baixo', limits: [] })
-    expect(fit(PC, { fixedLevel: true }, own)).toMatchObject({ level: 'medio', limits: ['gpu'] })
+    const gtx1060 = pc('NVIDIA GeForce GTX 1060 6GB', 6144)
+    expect(fit(gtx1060, { level: 'medio' }, own)).toMatchObject({ distance: 256, quality: 'media', renderDistance: 10, level: 'baixo', limits: [] })
+    expect(fit(gtx1060, { level: 'medio', fixedLevel: true }, own)).toMatchObject({ level: 'medio', limits: ['gpu'] })
   })
 })
 
@@ -166,8 +167,8 @@ describe('configuração', () => {
   it('cada shader tem o seu começo de horizonte, e o mod nunca toma o processador inteiro', () => {
     const view = { distance: 192, quality: 'baixa' } as const
     const of = (id: string | null, threads: number) => horizonSettings(MOD, view, id, threads)
-    expect(of(DEFAULT_SHADER, 12)).toEqual({ [`${Q}.lodChunkRenderDistanceRadius`]: 192, [`${Q}.verticalQuality`]: 'LOW', ...MOD.config.always, [MOD.config.keys.overdraw]: '0.4', [MOD.config.keys.threads]: 6 })
-    expect([of(null, 4), of('bsl', 2)].map((s) => [s[MOD.config.keys.overdraw], s[MOD.config.keys.threads]])).toEqual([['0.6', 2], ['0.2', 1]])
+    expect(of(DEFAULT_SHADER, 12)).toEqual({ [`${Q}.lodChunkRenderDistanceRadius`]: 192, [`${Q}.verticalQuality`]: 'LOW', ...MOD.config.always, [MOD.config.keys.overdraw]: '0.4', [MOD.config.keys.threads]: 3 })
+    expect([of(null, 8), of('bsl', 2), of(null, 32)].map((s) => [s[MOD.config.keys.overdraw], s[MOD.config.keys.threads]])).toEqual([['0.6', 2], ['0.2', 1], ['0.6', 4]])
   })
 })
 
@@ -331,7 +332,7 @@ describe('na pasta do jogo', async () => {
     await open(ON)
     const [before, now] = [real.split('\r\n'), (await config()).split('\r\n')]
     expect(now).toHaveLength(before.length)
-    expect(now.filter((l, i) => l !== before[i]).map((l) => l.trim())).toEqual(['overrideVanillaGraphicsSettings = false', 'lodChunkRenderDistanceRadius = 128', 'overdrawPrevention = "0.4"'])
+    expect(now.filter((l, i) => l !== before[i]).map((l) => l.trim())).toEqual(['overrideVanillaGraphicsSettings = false', 'lodChunkRenderDistanceRadius = 128', 'overdrawPrevention = "0.4"', 'numberOfThreads = 3'])
     await writeFile(join(dir, MOD.config.file), '_version = 5\n[velho]\n\tx = 1\n')
     await open(ON)
     expect(await config()).not.toContain('velho')
