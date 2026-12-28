@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { CrashInfo } from '@shared/crash'
 import type { DisplayNotice } from '@shared/display'
 import type {
   AppConfig,
@@ -79,6 +80,9 @@ interface State {
   /** Lê o monitor e ajusta o jogo. `force` ignora o intervalo entre leituras. */
   checkDisplay: (force?: boolean) => Promise<void>
   closeDisplayNotice: () => void
+  /** O jogo fechou por causa de um erro: a janela que oferece mandar o relato. */
+  crash: CrashInfo | null
+  closeCrash: () => void
 
   setPage: (page: Page) => void
   setSettingsSection: (section: SettingsSection | null) => void
@@ -148,6 +152,8 @@ export const useStore = create<State>((set, get) => ({
   updateSkipped: false,
   packStartup: false,
   displayNotice: null,
+  crash: null,
+  closeCrash: () => set({ crash: null }),
 
   checkDisplay: async (force) => {
     if (displayChecking || (!force && Date.now() < displayNextCheck)) return
@@ -279,8 +285,11 @@ export const useStore = create<State>((set, get) => ({
     window.mirai.on('game:log', (line) =>
       set((s) => ({ logs: s.logs.length >= MAX_LOG_LINES ? [...s.logs.slice(-MAX_LOG_LINES + 200), line] : [...s.logs, line] }))
     )
-    window.mirai.on('game:state', (game) => set({ game }))
-    window.mirai.on('game:memory', ({ kind }) => get().notify('error', tNow(kind === 'game' ? 'game.outOfMemory' : 'game.systemOutOfMemory')))
+    window.mirai.on('game:state', (game) => set(game.running ? { game, crash: null } : { game }))
+    window.mirai.on('game:crash', (crash) => {
+      set({ crash })
+      sfx.error()
+    })
     window.mirai.on('session:peers', (peers) => set({ peers }))
     window.mirai.on('update:state', (update) => set({ update }))
 

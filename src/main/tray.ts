@@ -70,6 +70,8 @@ export function setupTray(win: BrowserWindow): void {
     }
   })
   tapEvents((channel, payload) => {
+    // Sem a bandeja (opção desligada), a janela pode estar atrás de tudo: o aviso do erro precisa aparecer.
+    if (channel === 'game:crash') showWindow(win)
     if (channel !== 'game:state') return
     // Uma falha aqui não pode atrapalhar quem emitiu o evento (o lançamento do jogo).
     try {

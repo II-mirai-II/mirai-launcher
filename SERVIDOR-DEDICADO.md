@@ -328,6 +328,8 @@ Deve imprimir `Servidor de sessão em execução` e o `API root`. Opções:
 
 **Whitelist:** com `--minecraft`, o launcher pergunta (`POST /mirai/access`) se o nick está liberado logo antes de abrir o jogo. Quem não está vê um aviso e continua depois que for liberado, sem reabrir nada. O nick vai para `pedidos-liberacao.txt`, na pasta `--data`, um por linha: um script seu pode ler, apagar o arquivo e avisar você. Sem a opção, ou com a whitelist desligada, o jogo abre direto.
 
+**Relatos de erro:** também com `--minecraft`, quando o jogo de alguém fecha com erro o launcher pode mandar os registros (`POST /mirai/report`, com o token do jogador, até 9 MB e 5 por hora). Ficam em `relatos/`, na pasta `--data`: um `.zip` e um `.json` com o nick, o motivo e a mensagem do jogador. Os últimos 40 são mantidos, e um script seu pode avisar você quando aparecer um `.json` novo.
+
 ### 8. Firewall do Linux
 
 ```bash

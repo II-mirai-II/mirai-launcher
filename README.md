@@ -26,9 +26,10 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | **Horizontes** | O terreno a quilômetros de distância, com o mod Distant Horizons. É opcional: o launcher baixa o mod só para quem liga e sugere a configuração para o PC. Veja [Horizontes](#horizontes). |
 | **Medidor de FPS** | Uma linha pequena no canto da tela do jogo, com FPS, uso e temperatura do processador e da placa de vídeo. Cada item e o lugar dele são escolhidos no launcher. Veja [Medidor de FPS](#medidor-de-fps). |
 | **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
-| **Memória automática** | RAM do jogo pela memória do PC: até 6 GB → 3 GB, 8 GB → 4 GB, 12 GB → 5 GB, 16 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*, dentro do que o PC aguenta. Se o jogo fechar por falta de memória, o launcher diz. As medições estão em `src/shared/memory.ts`. |
+| **Memória automática** | RAM do jogo pela memória do PC: até 6 GB → 3 GB, 8 GB → 4 GB, 12 GB → 5 GB, 16 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*, dentro do que o PC aguenta. Se o jogo fechar por falta de memória, a janela de erro diz. As medições estão em `src/shared/memory.ts`. |
 | **Limpeza de memória sem engasgos** | Em PC com 16 GB ou mais e 8 threads ou mais, o jogo usa o ZGC do Java 21, que limpa a memória com o jogo rodando e devolve ao Windows o que não usa. Nos outros, segue o G1, que gasta menos memória. A regra e as medições estão em `src/shared/jvm.ts`. |
 | **Contorno de uma falha do Java** | O Java 21 tem um erro ([JDK-8374307](https://github.com/openjdk/jdk/pull/28966)) que, com muitos mods, deixa partes do jogo no modo lento nos primeiros minutos. O launcher passa `PerMethodRecompilationCutoff` e `PerBytecodeRecompilationCutoff` maiores, em todo PC, e o erro não aparece. |
+| **Jogo fechou com erro** | Uma janela diz o que houve e manda os registros para o dono do modpack, com um clique e um Enter. Veja [Quando o jogo fecha com erro](#quando-o-jogo-fecha-com-erro). |
 | **Jogar** | Abre o jogo já entrando no servidor do grupo (dá para desligar na tela *Jogar*). Enquanto o jogo está aberto, o launcher fica na bandeja do Windows (opcional). |
 | **Idioma** | Português ou inglês (botão 🌐 no menu). O jogo abre no mesmo idioma; quem escolher outro dentro do jogo continua com ele. |
 
@@ -143,7 +144,19 @@ Os dois são do mod do grupo (parte Fluidez do Survival Plus) e servem em NVIDIA
 
 A página Shaders mostra a sugestão, o FPS de cada tamanho e a chave da resposta rápida. Um shader escolhido dentro do jogo não passou pela conta: a imagem dele fica inteira, a não ser que o jogador peça outra. Pack sem o bloco `client.fluidity` segue com a imagem inteira.
 
-**A janela de carregamento do NeoForge sai em placa NVIDIA** (`earlyWindowControl`, no `config/fml.toml`; `withLoadingWindow`, em `src/shared/fluidity.ts`). Com ela, só a primeira imagem grande do jogo sai rápida na placa: ligou o upscaler, apertou F11 ou mudou a janela, e o mundo fica uns 20% mais lento (medido na GTX 1660). O mod do grupo abre a janela do jogo do mesmo jeito que ela abria. Como nada aparece enquanto o jogo carrega, o launcher continua na tela com "Abrindo o jogo..." e só vai para a bandeja quando a janela do jogo existe (`opening`, no `game:state`, lido do log). Em AMD e Intel não há medição, e tudo fica como era.
+**A janela de carregamento do NeoForge fica desligada para todo mundo** (`earlyWindowControl`, no `config/fml.toml`; `withoutLoadingWindow`, em `src/shared/fluidity.ts`). Com ela, só a primeira imagem grande do jogo sai rápida na placa: ligou o upscaler, apertou F11 ou mudou a janela, e o mundo fica uns 20% mais lento (medido na GTX 1660). O mod do grupo abre a janela do jogo do mesmo jeito que ela abria. Como nada aparece enquanto o jogo carrega, o launcher continua na tela com "Abrindo o jogo..." e só vai para a bandeja quando a janela do jogo existe (`opening`, no `game:state`, lido do log). Em AMD e Intel não há medição: ela sai em todas porque é o mais seguro.
+
+## Quando o jogo fecha com erro
+
+O launcher volta à tela com o motivo (memória, driver de vídeo, a linha do erro que o jogo anotou) e o botão **Mandar para o mirai**. Ele junta tudo num `.zip`, mostra o que vai e espera o Enter, com um campo opcional para dizer o que se estava fazendo.
+
+**Quando conta como erro** (`isCrash`, em `src/shared/crash.ts`): código de saída diferente de zero, ou saída normal com um relatório novo em `crash-reports` (a tela de erro do NeoForge). Fechar pelo launcher, sair pelo menu do jogo ou desligar o Windows não conta.
+
+**O que vai** (`src/main/crash.ts`): o relatório do jogo ou do Java, o `latest.log` e o `debug.log` da partida, a saída do jogo, as configurações de gráficos, a lista de mods comparada com a do pack e um resumo do PC. Arquivo grande vai só com o começo e o fim. A chave da sessão, as senhas, o id do launcher e o nome do usuário do Windows saem do texto antes de o arquivo existir (`redact`). O chat da partida vai junto, e a janela avisa.
+
+**Como chega:** o Discord não deixa um programa anexar um arquivo numa conversa em nome do jogador. Por isso o launcher manda ao servidor de sessão (`POST /mirai/report`, com o token do jogador, até 9 MB e 5 por hora), que guarda em `relatos/`, e o bot do servidor entrega na mensagem direta do dono, com o `.zip` anexado. Se o servidor não responde, o arquivo fica copiado e a janela leva à conversa no Discord: Ctrl+V e Enter. Os últimos 5 ficam em `%APPDATA%\MiraiLauncher\relatos`.
+
+Quem recebe é `reportsTo`, no preset. Em outro modpack, a janela só mostra o arquivo.
 
 ## Medidor de FPS
 
@@ -290,7 +303,7 @@ Estrutura: `src/main` (processo principal), `src/preload`, `src/renderer` (React
 |---|---|
 | `scripts/smoke.ts` | Instala Java 25 e Minecraft + NeoForge de verdade e abre o jogo com o authlib-injector (`SMOKE_STEPS=java25,install,launch`). |
 | `scripts/modpack-smoke.ts` | Gerar manifesto → instalar → atualizar → remover, contra um servidor HTTP local (`MIRAI_RAW_BASE_URL`, hook só para testes). |
-| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). Com `SMOKE_ACCESS=1`, as janelas de liberação na whitelist, contra um servidor de sessão local. Com `SMOKE_VRR=1`, os avisos de G-Sync e FreeSync (precisa de um monitor de 120 Hz ou mais). |
+| `scripts/ui-smoke.ts` | Abre a janela real, percorre todas as telas e salva screenshots. Com `SMOKE_UPDATE=1`, também cada estado da atualização do launcher (baixando, pronta, pedindo permissão, negada, atualizado). Com `SMOKE_ACCESS=1`, as janelas de liberação na whitelist, contra um servidor de sessão local. Com `SMOKE_CRASH=1`, a janela de erro do jogo, até o relato chegar a um servidor de sessão local. Com `SMOKE_VRR=1`, os avisos de G-Sync e FreeSync (precisa de um monitor de 120 Hz ou mais). |
 | `scripts/startup-smoke.ts` | Abre a janela real com uma cópia da pasta de dados (`SMOKE_DIR/MiraiLauncher`) e confere a abertura: *Procurando atualizações* (com as linhas de status) → *Atualizando o Survival Plus* (se o pack estiver atrás) → menu, com o tempo de cada tela. |
 
 Use um `SMOKE_DIR` curto: caminhos acima de 260 caracteres quebram o carregamento das DLLs do LWJGL no Windows. Lembre de remover `ELECTRON_RUN_AS_NODE` do ambiente (veja acima).

@@ -24,14 +24,13 @@ export const MIN_SCALE = 50
 export const LOADER_FILE = 'config/fml.toml'
 
 /**
- * A janela de carregamento do NeoForge deixa o jogo mais lento em placa NVIDIA: com ela, só a primeira imagem grande ganha o
- * atalho da placa que descarta o que está escondido. Ligou o upscaler, apertou F11 ou mudou a janela, e o mundo sai uns 20%
- * mais devagar (medido na GTX 1660). Em AMD e Intel não há medição, então ela fica. Sem ela, o mod do grupo abre a janela do
- * jogo do mesmo jeito. Devolve o arquivo novo, ou null se ele já está certo.
+ * A janela de carregamento do NeoForge deixa o jogo mais lento: com ela, só a primeira imagem grande ganha o atalho da placa
+ * que descarta o que está escondido. Ligou o upscaler, apertou F11 ou mudou a janela, e o mundo sai uns 20% mais devagar
+ * (medido na GTX 1660). Em AMD e Intel não há medição: ela sai em todas porque é o mais seguro (decisão do dono do pack,
+ * 28/12/2026). Sem ela, o mod do grupo abre a janela do jogo do mesmo jeito. Devolve o arquivo novo, ou null se já está certo.
  */
-export function withLoadingWindow(text: string, nvidia: boolean): string | null {
-  const wanted = nvidia ? 'false' : 'true'
-  return readToml(text, 'earlyWindowControl') === wanted ? null : setToml(text, 'earlyWindowControl', wanted)
+export function withoutLoadingWindow(text: string): string | null {
+  return readToml(text, 'earlyWindowControl') === 'false' ? null : setToml(text, 'earlyWindowControl', 'false')
 }
 
 /** Linha do log que o jogo escreve assim que a janela dele existe. */

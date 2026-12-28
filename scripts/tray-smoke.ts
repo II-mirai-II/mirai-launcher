@@ -53,6 +53,11 @@ void app.whenReady().then(async () => {
     check('jogo fechou: janela de volta', win.isVisible())
     check('jogo fechou: ícone sai da bandeja', !inTray())
 
+    win.hide()
+    emit('game:crash', { reason: 'unknown', detail: null, suspect: null, canSend: true })
+    await wait(300)
+    check('jogo fechou com erro: a janela aparece', win.isVisible())
+
     await updateConfig({ trayWhilePlaying: false })
     emit('game:state', { running: true, instanceId: 'teste', pid: 1 })
     await wait(300)

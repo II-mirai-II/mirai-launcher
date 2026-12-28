@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { Backdrop } from './components/Backdrop'
+import { CrashDialog } from './components/CrashDialog'
 import { DisplayNotice } from './components/DisplayNotice'
 import { PackUpdateScreen, StartupScreen, UpdateBar, UpdateScreen } from './components/UpdateScreen'
 import { Credits } from './pages/Credits'
@@ -73,6 +74,8 @@ export function App() {
   const packUpdating = useStore((s) => s.packStartup)
   const displayNotice = useStore((s) => s.displayNotice)
   const closeDisplayNotice = useStore((s) => s.closeDisplayNotice)
+  const crash = useStore((s) => s.crash)
+  const closeCrash = useStore((s) => s.closeCrash)
   const checkDisplay = useStore((s) => s.checkDisplay)
   const gameRunning = useStore((s) => s.game.running)
   const packBusy = useStore((s) => s.tasks.modpack !== undefined && !s.tasks.modpack.done)
@@ -160,6 +163,7 @@ export function App() {
         {!updating && <UpdateBar />}
       </div>
       {modal && <DisplayNotice notice={modal} onClose={closeDisplayNotice} />}
+      {crash && !updating && !packUpdating && <CrashDialog crash={crash} onClose={closeCrash} />}
       <Toasts side={onboarded ? 'right' : 'left'} />
     </div>
   )

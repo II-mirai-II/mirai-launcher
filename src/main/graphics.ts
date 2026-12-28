@@ -252,15 +252,13 @@ interface Applied {
   shader: string | null
   /** Tamanho da imagem para o upscaler, em %. */
   scale: number
-  /** O jogo roda numa placa NVIDIA. */
-  nvidia: boolean
 }
 
 /** Aplica os gráficos e devolve o que os mods precisam saber: o do horizonte e a parte Fluidez do mod do grupo. */
 export async function applyClientDefaults(args: ApplyArgs): Promise<Applied> {
   const { instanceDir, state, choice, log } = args
   const client = state.client
-  let result: Applied = { horizon: null, shader: null, scale: 100, nvidia: false }
+  let result: Applied = { horizon: null, shader: null, scale: 100 }
   if (!client) return result
   const file = await readRecordFile(instanceDir)
   let record = file.shaders
@@ -472,7 +470,7 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<Applied> {
       const inUse = now?.enabled && now.shaderPack ? ((await catalogIdOf(now.shaderPack, instanceDir, shaderCatalog(state))) ?? 'outro') : null
       // Um shader escolhido dentro do jogo não passou pela conta: a imagem dele fica inteira, a não ser que o jogador peça.
       const unknown = inUse !== null && inUse !== shaderId && (args.fluidity ?? DEFAULT_FLUIDITY).upscale === 'auto'
-      result = { horizon, shader: inUse, scale: unknown ? 100 : scale, nvidia: verdict.gpu?.gpu.vendor === 'nvidia' }
+      result = { horizon, shader: inUse, scale: unknown ? 100 : scale }
       if (client.fluidity && result.scale < 100) log(t('log.upscale', { scale: result.scale }))
       if (args.javaExe && (await preferDedicatedGpu(args.javaExe, verdict)) === 'set') {
         log(t('log.hybridGpu'))

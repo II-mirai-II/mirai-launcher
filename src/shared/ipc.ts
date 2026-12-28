@@ -1,6 +1,6 @@
+import type { CrashDelivery, CrashInfo, CrashPackage } from './crash'
 import type { DisplayCheck } from './display'
 import type { HorizonConfig } from './horizon'
-import type { MemoryFailure } from './memory'
 import type { MinecraftNeoForgeGroup } from './neoforge'
 import type {
   AppConfig,
@@ -109,6 +109,15 @@ export interface IpcInvokeMap {
   'game:stop': { req: void; res: void }
   'game:state': { req: void; res: GameState }
 
+  /** Junta os arquivos do último erro do jogo e diz o que vai anexado. */
+  'crash:prepare': { req: void; res: CrashPackage }
+  /** Manda o relato, com o que o jogador escreveu. */
+  'crash:send': { req: { message: string }; res: CrashDelivery }
+  /** Mostra o .zip do relato na pasta dele. */
+  'crash:files': { req: void; res: void }
+  /** Abre no Discord a conta de quem recebe os relatos. */
+  'crash:chat': { req: void; res: void }
+
   /** Análise do PC, nível recomendado e o que foi aplicado no pack ativo. */
   'graphics:status': { req: void; res: GraphicsStatus }
   /** Aplica o preset recomendado de novo na próxima abertura, mesmo com ajustes feitos no jogo. */
@@ -157,8 +166,8 @@ export interface IpcEventMap {
   'task:progress': ProgressEvent
   'game:log': GameLogLine
   'game:state': GameState
-  /** O jogo fechou porque a memória acabou: a dele ('game') ou a do PC ('system'). */
-  'game:memory': { kind: MemoryFailure }
+  /** O jogo fechou por causa de um erro. */
+  'game:crash': CrashInfo
   'session:peers': DiscoveredHost[]
   'update:state': UpdateState
 }

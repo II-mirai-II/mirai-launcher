@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { FLUIDITY_FILE, fluidityFile, LOADER_FILE, withLoadingWindow } from '@shared/fluidity'
+import { FLUIDITY_FILE, fluidityFile, LOADER_FILE, withoutLoadingWindow } from '@shared/fluidity'
 
 /** Grava o upscaler e a resposta rápida na instância. O mod do grupo relê o arquivo sozinho, inclusive com o jogo aberto. */
 export async function applyFluidity(instanceDir: string, response: boolean, scale: number): Promise<void> {
@@ -15,13 +15,13 @@ export async function applyFluidity(instanceDir: string, response: boolean, scal
   }
 }
 
-/** Liga ou desliga a janela de carregamento do NeoForge conforme a placa. Devolve se o jogo vai abrir com ela. */
-export async function applyLoadingWindow(instanceDir: string, nvidia: boolean): Promise<boolean> {
+/** Desliga a janela de carregamento do NeoForge. Devolve se, mesmo assim, o jogo vai abrir com ela. */
+export async function hideLoadingWindow(instanceDir: string): Promise<boolean> {
   const file = join(instanceDir, LOADER_FILE)
   try {
-    const next = withLoadingWindow(await readFile(file, 'utf8'), nvidia)
+    const next = withoutLoadingWindow(await readFile(file, 'utf8'))
     if (next !== null) await writeFile(file, next, 'utf8')
-    return !nvidia
+    return false
   } catch {
     return true // sem o arquivo, vale o padrão do NeoForge: com ela
   }

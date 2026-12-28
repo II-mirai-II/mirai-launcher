@@ -7,6 +7,7 @@ import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc
 import { autoMemoryMb, maxMemoryMb } from '@shared/memory'
 import type { AppInfo, GraphicsStatus, HorizonStatus, PackState } from '@shared/types'
 import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
+import { deliverCrash, openCrashChat, prepareCrash, showCrashFiles } from './crash'
 import { createDedicatedServer } from './dedicated'
 import { errorMessage, runTask } from './events'
 import { createInstance, deleteInstance, findInstance, getInstance, listInstances } from './instances'
@@ -186,6 +187,11 @@ const handlers: Handlers = {
   'game:access': () => checkAccess(),
   'game:stop': () => stopGame(),
   'game:state': () => gameState(),
+
+  'crash:prepare': () => prepareCrash(),
+  'crash:send': ({ message }) => deliverCrash(message),
+  'crash:files': () => showCrashFiles(),
+  'crash:chat': () => openCrashChat(),
 
   'graphics:status': async () => {
     const { dir, state } = await activePack()

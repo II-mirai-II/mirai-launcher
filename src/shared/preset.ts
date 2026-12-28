@@ -18,6 +18,8 @@ export interface Preset {
    * `modpack` atual; o repositório que o usuário escolheu por conta própria nunca é trocado.
    */
   retiredModpacks?: string[]
+  /** Conta do Discord de quem recebe os relatos de erro do jogo. Só é usada quando o servidor de sessão não responde. */
+  reportsTo?: string
 }
 
 export const PRESET: Preset | null = {
@@ -27,7 +29,8 @@ export const PRESET: Preset | null = {
   // Survival Plus: Minecraft 1.21.1 + NeoForge. O servidor do grupo se atualiza sozinho a partir deste repositório.
   modpack: { repo: 'II-mirai-II/survival-plus', ref: 'main' },
   // The Mine Odyssey (descontinuado): quem ainda está nele passa para o Survival Plus.
-  retiredModpacks: ['II-mirai-II/Mirai-Client-Server-Modpack']
+  retiredModpacks: ['II-mirai-II/Mirai-Client-Server-Modpack'],
+  reportsTo: '293809450790420480'
 }
 
 /** O preset tem um modpack e é este repositório? */

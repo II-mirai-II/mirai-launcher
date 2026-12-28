@@ -218,6 +218,33 @@ export async function checkAccess(): Promise<ServerAccess> {
   }
 }
 
+/**
+ * Manda o relato de um erro do jogo para o servidor do grupo, que o entrega ao dono. false = ele não respondeu ou não
+ * recebe relatos (servidor dormindo, Tailscale desligado, sessão de outra pessoa).
+ */
+export async function sendReport(zip: Buffer, meta: Record<string, string>): Promise<boolean> {
+  if (!apiRoot || !playerToken || currentMode !== 'join') return false
+  // Pergunta rápida antes: sem o servidor, o envio inteiro esperaria à toa.
+  if (!(await testRemote(new URL(apiRoot).host)).ok) return false
+  let res: Response
+  try {
+    res = await fetch(`${apiRoot}/mirai/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/zip',
+        Authorization: `Bearer ${playerToken}`,
+        'X-Mirai-Report': Buffer.from(JSON.stringify(meta), 'utf8').toString('base64')
+      },
+      body: new Uint8Array(zip),
+      signal: AbortSignal.timeout(180_000)
+    })
+  } catch {
+    return false
+  }
+  if (res.status === 429) throw new Error(t('err.reportTooMany'))
+  return res.ok
+}
+
 /** Testa se um servidor de sessão remoto responde (botão "Testar conexão"). */
 export async function testRemote(address: string): Promise<SessionTestResult> {
   try {

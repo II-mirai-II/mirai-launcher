@@ -12,12 +12,14 @@ import type { Language } from '@shared/i18n'
 import type { GameState, ServerAccess } from '@shared/types'
 import { ensureAuthlib } from './authlib'
 import { getConfig } from './config'
+import { gameClosed, type GameRun } from './crash'
+import { gameQuit } from '@shared/crash'
 import { applyDisplay } from './display'
 import { emit, runTask } from './events'
 import { applyClientDefaults, chosenShader } from './graphics'
 import { prepareHorizon, writeHorizonConfig } from './horizon'
 import { gameWindowOpened } from '@shared/fluidity'
-import { applyFluidity, applyLoadingWindow } from './fluidity'
+import { applyFluidity, hideLoadingWindow } from './fluidity'
 import { applyHud } from './hud'
 import { applyKeybinds } from './keybinds'
 import { getInstance, isInstalled } from './instances'
@@ -38,6 +40,10 @@ let launching = false
 /** Sem a janela de carregamento, o jogo passa até um minuto sem mostrar nada: o launcher continua na tela até ele aparecer. */
 let opening = false
 const OPENING_MAX_MS = 180_000
+/** O fechamento foi pedido aqui ("Fechar o jogo" ou o launcher saindo): não é erro. */
+let stopping = false
+/** Últimas linhas da saída do jogo guardadas para o relato de erro. */
+const OUTPUT_LINES = 4000
 
 export function gameState(): GameState {
   return { running: current !== null, opening: current !== null && opening, instanceId: currentInstanceId, pid: current?.pid ?? null }
@@ -175,7 +181,7 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
         if (horizon && applied.horizon) await writeHorizonConfig({ instanceDir: gamePath, mod: horizon, pair: applied.horizon, shader: applied.shader, threads: availableParallelism(), log })
         if (packState.client.fluidity) {
           await applyFluidity(gamePath, cfg.fluidity.response, applied.scale)
-          loadingWindow = await applyLoadingWindow(gamePath, applied.nvidia)
+          loadingWindow = await hideLoadingWindow(gamePath)
         }
         await applyKeybinds(gamePath, packState, log)
         await applyHud(gamePath, cfg.hud)
@@ -215,6 +221,16 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
     await Promise.all(LaunchPrecheck.DEFAULT_PRECHECKS.map((check) => check(MinecraftFolder.from(paths.minecraft()), resolved, options)))
     const prepared = await prepareJavaArgs(args[0], args.slice(1), join(paths.cache(), 'launch'), inst.id)
     if (prepared.argfile) log(t('log.argfile'))
+    const game: GameRun = {
+      instance: inst,
+      dir: gamePath,
+      startedAt: Date.now(),
+      output: [],
+      accessToken: player.accessToken,
+      memoryMb: maxMemory,
+      java: `${java.runtime.major} (${java.runtime.path})`,
+      joinServer
+    }
     const child = spawn(args[0], prepared.args, { cwd: gamePath, windowsHide: true })
     if (prepared.argfile) {
       const argfile = prepared.argfile
@@ -223,11 +239,15 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
 
     current = child
     currentInstanceId = inst.id
+    stopping = false
     opening = !loadingWindow
     if (opening) setTimeout(() => windowOpened(child), OPENING_MAX_MS).unref()
     let outOfMemory: MemoryFailure | null = null
+    let quit = false
     const watch = (line: string): void => {
+      if (game.output.push(line) > OUTPUT_LINES * 1.5) game.output.splice(0, game.output.length - OUTPUT_LINES)
       outOfMemory ??= memoryFailure(line)
+      quit ||= gameQuit(line)
       if (opening && gameWindowOpened(line)) windowOpened(child)
     }
     pipeLines(child.stdout, 'stdout', watch)
@@ -242,13 +262,13 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       currentInstanceId = null
       opening = false
       emit('game:state', gameState())
-      // Fechou por falta de memória: diz o que houve, em vez de o launcher só voltar à tela.
-      if (code !== 0 && outOfMemory) emit('game:memory', { kind: outOfMemory })
+      void gameClosed(game, { code, stopped: stopping, quit, memory: outOfMemory }).catch((err: Error) => log(`⚠ ${err.message}`))
     })
     return null
   })
 }
 
 export function stopGame(): void {
+  stopping = true
   current?.kill()
 }

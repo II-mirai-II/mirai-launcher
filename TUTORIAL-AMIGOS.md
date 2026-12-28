@@ -110,4 +110,6 @@ Nos menus, o analógico esquerdo navega, **A** clica e **B** volta. Quando preci
 | "Falta só o mirai te liberar" | Está tudo certo no seu PC, e o pedido já chegou para mim no Discord. Espere com o launcher aberto. Está demorando? Me chama. |
 | "Seu nick está com outras maiúsculas" | Clique em **Jogar como ...**, com o nick liberado. "Fulano" e "fulano" são dois personagens diferentes para o jogo. |
 | Na lista de servidores aparece versão de pack diferente | Feche o jogo e clique em **Jogar** de novo: ele confere e atualiza o pack antes de abrir. |
+| "O jogo fechou por causa de um erro" | Clique em **Mandar para o mirai**, escreva o que você estava fazendo, se quiser, e aperte **Enter**. Os registros chegam para mim no Discord, e eu te respondo. |
+| Cliquei em Jogar e nada aparece | Espere: o jogo carrega sem mostrar nada, e a janela dele pode levar até um minuto. |
 | Qualquer outra coisa | Me chama e manda um print da tela do launcher. |

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -117,6 +117,19 @@ export const MOJANG_FILE = 'contas-mojang.txt'
  * lê e apaga o arquivo (no Survival Plus, o discord-liberar.py do repositório do modpack).
  */
 export const REQUESTS_FILE = 'pedidos-liberacao.txt'
+
+/**
+ * Relatos de erro do jogo mandados pelo launcher (POST /mirai/report), na pasta de dados: <data>_<nick>.zip com os
+ * registros e, ao lado, um .json de mesmo nome com quem mandou e o motivo. O .json é gravado por último: quem o vê sabe
+ * que o .zip está inteiro. Quem entrega ao dono é o discord-liberar.py, do repositório do modpack.
+ */
+export const REPORTS_DIR = 'relatos'
+const MAX_REPORT_BYTES = 9 * 1024 * 1024
+const REPORTS_KEPT = 40
+const REPORTS_PER_HOUR = 5
+const REPORTS_PER_DAY = 60
+/** Campos do relato que o servidor guarda, com o tamanho máximo de cada um. O resto é ignorado. */
+const REPORT_FIELDS = { reason: 20, detail: 300, suspect: 80, message: 500, launcher: 20, pack: 20, played: 20, pc: 160 }
 /** O launcher pergunta de novo a cada poucos segundos enquanto espera: o pedido do mesmo nick não se repete antes disso. */
 const REQUEST_REPEAT_MS = 10 * 60 * 1000
 const MOJANG_SESSION_URL = 'https://sessionserver.mojang.com'
@@ -142,18 +155,23 @@ function sendEmpty(res: ServerResponse, status = 204): void {
   res.end()
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     const buf = chunk as Buffer
     size += buf.length
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'IllegalArgumentException', 'Request body too large.')
+    if (size > limit) throw new HttpError(413, 'IllegalArgumentException', 'Request body too large.')
     chunks.push(buf)
   }
-  if (size === 0) return undefined
+  return Buffer.concat(chunks)
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const body = await readBody(req, MAX_BODY_BYTES)
+  if (body.length === 0) return undefined
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse(body.toString('utf8'))
   } catch {
     throw new HttpError(400, 'IllegalArgumentException', 'Invalid JSON.')
   }
@@ -187,6 +205,8 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
   const joins = new Map<string, JoinRecord>()
   /** UUID -> hora do último pedido gravado em REQUESTS_FILE. */
   const requests = new Map<string, number>()
+  /** Hora e dono de cada relato de erro aceito nas últimas 24 horas. */
+  let reports: Array<{ uuid: string; at: number }> = []
   const seenHosts = new Set<string>(['127.0.0.1', 'localhost'])
   let server: Server | null = null
   let boundPort = 0
@@ -455,6 +475,51 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
     sendJson(res, 200, access)
   }
 
+  /** Um jogo fechou com erro. Guarda os registros para o dono do servidor; só no servidor do grupo (com --minecraft). */
+  async function handleReport(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!options.minecraftDir) throw new HttpError(404, 'NotFoundException', 'Not found.')
+    // Token e limites antes de receber o arquivo.
+    const uuid = state.tokens[/^Bearer (\w+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '']
+    const profile = uuid ? state.profiles[uuid] : undefined
+    if (!profile) throw new HttpError(403, 'ForbiddenOperationException', 'Invalid token.')
+    const now = Date.now()
+    reports = reports.filter((r) => r.at > now - 24 * 3600_000)
+    if (reports.length >= REPORTS_PER_DAY || reports.filter((r) => r.uuid === uuid && r.at > now - 3600_000).length >= REPORTS_PER_HOUR) {
+      throw new HttpError(429, 'TooManyRequestsException', 'Too many reports.')
+    }
+    const slot = { uuid, at: now }
+    reports.push(slot)
+    try {
+      let meta: Record<string, unknown> = {}
+      try {
+        meta = looseRecord(JSON.parse(Buffer.from(String(req.headers['x-mirai-report'] ?? ''), 'base64').toString('utf8')))
+      } catch {
+        // Sem os dados, os registros ainda servem.
+      }
+      const zip = await readBody(req, MAX_REPORT_BYTES)
+      if (zip.length < 22 || zip.readUInt32LE(0) !== 0x04034b50) throw new HttpError(400, 'IllegalArgumentException', 'Not a zip file.')
+
+      const dir = join(options.dataDir, REPORTS_DIR)
+      await mkdir(dir, { recursive: true })
+      const local = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString()
+      const name = `${local.slice(0, 10)}_${local.slice(11, 23).replace(/[:.]/g, '')}_${profile.name}`
+      const info: Record<string, unknown> = { nick: profile.name, at: now, bytes: zip.length }
+      for (const [field, max] of Object.entries(REPORT_FIELDS)) if (typeof meta[field] === 'string') info[field] = meta[field].slice(0, max)
+      await writeFile(join(dir, `${name}.zip`), zip)
+      await writeFile(join(dir, `${name}.json.tmp`), JSON.stringify(info))
+      await rename(join(dir, `${name}.json.tmp`), join(dir, `${name}.json`))
+      const saved = (await readdir(dir)).filter((n) => n.endsWith('.zip')).sort()
+      for (const old of saved.slice(0, -REPORTS_KEPT)) {
+        await rm(join(dir, old), { force: true })
+        await rm(join(dir, old.replace(/\.zip$/, '.json')), { force: true })
+      }
+    } catch (err) {
+      reports = reports.filter((r) => r !== slot) // não chegou inteiro: não conta no limite
+      throw err
+    }
+    sendJson(res, 200, { ok: true })
+  }
+
   async function handleJoin(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = asRecord(await readJsonBody(req))
     const accessToken = typeof body.accessToken === 'string' ? body.accessToken : ''
@@ -613,6 +678,8 @@ export function createSessionServer(options: SessionServerOptions): SessionServe
         return handleRegister(req, res)
       case 'POST /mirai/access':
         return handleAccess(req, res)
+      case 'POST /mirai/report':
+        return handleReport(req, res)
       case 'POST /sessionserver/session/minecraft/join':
         return handleJoin(req, res)
       case 'GET /sessionserver/session/minecraft/hasJoined':

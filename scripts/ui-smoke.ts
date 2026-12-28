@@ -10,6 +10,7 @@
  * quadros da aba Personalizar (fps, p95, quadros > 25 ms) e anota a GPU no log; SMOKE_UPDATE=1 mostra cada
  * estado da atualização do launcher (estados falsos: nada é baixado nem instalado); SMOKE_ACCESS=1 percorre as
  * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos);
+ * SMOKE_CRASH=1 percorre a janela de erro do jogo, com um servidor de sessão local que recebe o relato;
  * SMOKE_VRR=1 mostra os avisos de G-Sync e FreeSync: primeiro com o que este PC responder, depois com respostas falsas
  * do driver; SMOKE_PACK=<mirai-pack.json> cria uma instância com o catálogo desse manifesto e percorre as páginas
  * Shaders (escolher, comparar, cenas, níveis) e Horizontes (ligar baixa o mod de verdade: usa a internet); com SMOKE_ZIPS=<pasta com os zips>, também aplica cada shader em cada
@@ -829,10 +830,6 @@ async function settingsFlow(win: BrowserWindow, shot: (name: string) => Promise<
       await slide(1024)
       await waitFor(win, hint('settings.memoryLow'), 'aviso de memória de menos')
       await shot(`${i + 1}c-${id}-baixa`)
-      win.webContents.send('game:memory', { kind: 'system' })
-      await waitFor(win, `document.body.textContent.includes(${JSON.stringify(L('game.systemOutOfMemory'))})`, 'aviso de falta de memória no PC')
-      await wait(700)
-      await shot(`${i + 1}d-${id}-faltou`)
       await js(toggle)
       await wait(400)
       if (!(await config()).memoryAuto) throw new Error('o automático não voltou')
@@ -856,6 +853,98 @@ async function settingsFlow(win: BrowserWindow, shot: (name: string) => Promise<
     await waitFor(win, `!document.querySelector('[data-section]')`, `voltar da subaba ${id}`)
     await wait(500)
     if (!(await js(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim().startsWith(${JSON.stringify(L('settings.advanced'))}))`))) throw new Error(`não voltou à lista depois de ${id}`)
+  }
+}
+
+/**
+ * O jogo fechou com erro (SMOKE_CRASH=1): a janela, o que vai anexado, o Enter que manda e o caminho pelo Discord. A coleta
+ * e o servidor de sessão são de verdade; só a resposta do caminho pelo Discord é falsa, para não mexer no Ctrl+V deste PC.
+ */
+async function crashFlow(win: BrowserWindow, clickButton: (label: string) => Promise<unknown>): Promise<void> {
+  const { createSessionServer, REPORTS_DIR } = await import('../src/session-server/server')
+  const { applySession, registerPlayer } = await import('../src/main/session')
+  const { updateConfig } = await import('../src/main/config')
+  const { gameClosed } = await import('../src/main/crash')
+  const { emit } = await import('../src/main/events')
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const open = (step: string): string => `document.querySelector('dialog[open][data-screen="erro-${step}"]')`
+  const press = (keyCode: string): void => {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode })
+    if (keyCode === 'Return') win.webContents.sendInputEvent({ type: 'char', keyCode })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode })
+  }
+  const shot = async (name: string): Promise<void> => {
+    await wait(700)
+    const image = await win.webContents.capturePage().catch(() => wait(1000).then(() => win.webContents.capturePage()))
+    writeFileSync(join(shots!, `E-${name}.png`), image.toPNG())
+  }
+  const fits = async (what: string): Promise<void> => {
+    const ok = await js<boolean>(`(() => { const d = document.querySelector('dialog[open]'); const r = d.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && d.scrollHeight <= d.clientHeight + 1 })()`)
+    if (!ok) throw new Error(`erro do jogo: ${what} não coube na janela`)
+  }
+
+  const game = join(dir!, 'jogo-com-erro')
+  const base = join(dir!, 'relatos-servidor')
+  for (const d of ['crash-reports', 'logs', 'mods', 'config']) mkdirSync(join(game, d), { recursive: true })
+  mkdirSync(base, { recursive: true })
+  writeFileSync(join(game, 'options.txt'), 'maxFps:140\n')
+  writeFileSync(join(game, 'logs', 'latest.log'), 'linha do registro\n'.repeat(5000))
+  writeFileSync(join(game, 'crash-reports', 'crash-teste-client.txt'), 'Description: Rendering overlay\n\njava.lang.NullPointerException: Cannot invoke "net.minecraft.world.entity.Entity.level()" because "this.target" is null\n\tat TRANSFORMER/mowziesmobs@1.7.3/a.b(C.java:1)\n')
+  const server = createSessionServer({ dataDir: base, port: 0, minecraftDir: base })
+  const { port } = await server.start()
+  await updateConfig({ nickname: 'Caiu', onboarded: true, modpack: { repo: 'II-mirai-II/survival-plus', ref: 'main' }, session: { mode: 'join', joinAddress: `127.0.0.1:${port}` } })
+  await applySession()
+  await registerPlayer(null, null)
+  const run = { instance: { id: 'pack', name: 'Survival Plus', minecraft: '1.21.1', neoforge: '21.1.268', origin: 'modpack' as const, createdAt: 0 }, dir: game, startedAt: Date.now() - 60_000, output: ['saída'], accessToken: 'x', memoryMb: 6144, java: '21' }
+  const fail = (): Promise<void> => gameClosed(run, { code: 4294967295, stopped: false, quit: false, memory: null })
+  try {
+    win.setContentSize(900, 600)
+    await fail()
+    await waitFor(win, open('ask'), 'janela do erro')
+    press('Return') // um Enter perdido, de quem estava no chat, não manda nada
+    press('Space')
+    await wait(800)
+    if (!(await js(`Boolean(${open('ask')})`))) throw new Error('erro do jogo: um Enter perdido saiu da primeira tela')
+    await fits('a primeira tela')
+    await shot(`1-aviso-${LANG}`)
+    await clickButton(L('crash.send'))
+    await waitFor(win, open('ready'), 'relato pronto')
+    await fits('o relato pronto')
+    await win.webContents.insertText('abri o mapa perto da base e a tela travou')
+    await shot(`2-anexado-${LANG}`)
+    press('Return')
+    await waitFor(win, open('sent'), 'relato enviado')
+    await shot(`3-enviado-${LANG}`)
+    const names = readdirSync(join(base, REPORTS_DIR))
+    const meta = JSON.parse(readFileSync(join(base, REPORTS_DIR, names.find((n) => n.endsWith('.json'))!), 'utf8')) as { message: string; suspect: string }
+    if (names.length !== 2 || meta.message !== 'abri o mapa perto da base e a tela travou' || meta.suspect !== 'mowziesmobs 1.7.3') throw new Error(`relato errado: ${JSON.stringify(meta)}`)
+    say(`ok: relato entregue ao servidor (${names.join(', ')})`)
+    press('Return')
+    await waitFor(win, `!document.querySelector('dialog[open]')`, 'fechar depois de enviado')
+
+    ipcMain.removeHandler('crash:send')
+    ipcMain.handle('crash:send', () => ({ ok: true, data: { via: 'manual' } }))
+    await fail()
+    await waitFor(win, open('ask'), 'janela do erro de novo')
+    await clickButton(L('crash.send'))
+    await waitFor(win, open('ready'), 'relato pronto de novo')
+    press('Return')
+    await waitFor(win, open('manual'), 'caminho pelo Discord')
+    await fits('o caminho pelo Discord')
+    await shot(`4-discord-${LANG}`)
+    press('Escape')
+    await waitFor(win, `!document.querySelector('dialog[open]')`, 'Esc fecha')
+
+    for (const [i, reason] of (['game', 'system', 'driver', 'unknown'] as const).entries()) {
+      await wait(300) // o "soltar" do Esc anterior não pode cair na janela nova
+      emit('game:crash', { reason, detail: null, suspect: null, canSend: reason !== 'unknown' })
+      await waitFor(win, open('ask'), `motivo ${reason}`)
+      await shot(`${5 + i}-${reason}-${LANG}`)
+      press('Escape')
+      await waitFor(win, `!document.querySelector('dialog[open]')`, `fechar ${reason}`)
+    }
+  } finally {
+    await server.stop()
   }
 }
 
@@ -934,6 +1023,12 @@ void app.whenReady().then(async () => {
     await wait(400)
     if (packRoot) await vrrNotices(win, packRoot)
     if (process.env.SMOKE_UPDATE === '1') await updateStates(win)
+    if (process.env.SMOKE_CRASH === '1') {
+      await crashFlow(win, clickButton)
+      say('UI SMOKE OK')
+      win.destroy()
+      return
+    }
     if (process.env.SMOKE_ACCESS === '1') {
       await accessFlow(win, clickButton)
       say('UI SMOKE OK')

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_FLUIDITY, FLUIDITY_FILE, fluidityFile, FULL_IMAGE, gameWindowOpened, LOADER_FILE, lossHere, normalizeFluidity, scaledMs, upscaleSteps, withLoadingWindow, type FluidityConfig } from '../src/shared/fluidity'
+import { DEFAULT_FLUIDITY, FLUIDITY_FILE, fluidityFile, FULL_IMAGE, gameWindowOpened, LOADER_FILE, lossHere, normalizeFluidity, scaledMs, upscaleSteps, withoutLoadingWindow, type FluidityConfig } from '../src/shared/fluidity'
 import { classifyHardware, GRAPHICS_PRESETS, vendorOf, type GraphicsPreset, type HardwareInfo } from '../src/shared/graphics'
 import { DEFAULT_HORIZON, exactHorizonFps, fitHorizon, type HorizonConfig, type HorizonContext } from '../src/shared/horizon'
 import { DEFAULT_SHADER, exactFps, fitShader, recommendedLevel, scaleFor, SHADER_LEVELS, type ShaderFps } from '../src/shared/shaders'
@@ -210,15 +210,10 @@ describe('no pack e na pasta do jogo', async () => {
 describe('janela de carregamento do NeoForge', () => {
   const FML = '#Early window control\n# Should we control the window\nearlyWindowControl = true\nmaxThreads = -1\nearlyWindowMaximized = true\n'
 
-  it('sai em placa NVIDIA e fica nas outras, sem mexer no resto do arquivo', () => {
-    expect(withLoadingWindow(FML, true)).toBe(FML.replace('earlyWindowControl = true', 'earlyWindowControl = false'))
-    expect(withLoadingWindow(FML, false)).toBeNull()
-  })
-
-  it('volta quando o PC troca de placa, e não regrava o que já está certo', () => {
-    const off = withLoadingWindow(FML, true)!
-    expect(withLoadingWindow(off, true)).toBeNull()
-    expect(withLoadingWindow(off, false)).toBe(FML)
+  it('sai em qualquer placa, sem mexer no resto do arquivo', () => {
+    const off = withoutLoadingWindow(FML)
+    expect(off).toBe(FML.replace('earlyWindowControl = true', 'earlyWindowControl = false'))
+    expect(withoutLoadingWindow(off!)).toBeNull() // já certo: não regrava
   })
 
   it('reconhece no log que a janela do jogo apareceu', () => {
@@ -227,16 +222,14 @@ describe('janela de carregamento do NeoForge', () => {
   })
 
   it('no disco: sem o arquivo, vale o padrão do NeoForge', async () => {
-    const { applyLoadingWindow } = await import('../src/main/fluidity')
+    const { hideLoadingWindow } = await import('../src/main/fluidity')
     const dir = await mkdtemp(join(tmpdir(), 'mirai-fml-'))
     try {
-      expect(await applyLoadingWindow(dir, true)).toBe(true)
+      expect(await hideLoadingWindow(dir)).toBe(true)
       await mkdir(join(dir, 'config'), { recursive: true })
       await writeFile(join(dir, LOADER_FILE), FML, 'utf8')
-      expect(await applyLoadingWindow(dir, true)).toBe(false)
+      expect(await hideLoadingWindow(dir)).toBe(false)
       expect(await readFile(join(dir, LOADER_FILE), 'utf8')).toContain('earlyWindowControl = false')
-      expect(await applyLoadingWindow(dir, false)).toBe(true)
-      expect(await readFile(join(dir, LOADER_FILE), 'utf8')).toBe(FML)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

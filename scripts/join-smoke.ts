@@ -9,11 +9,14 @@
  *
  * JOIN_SESSION vazio joga sem servidor de sessão; JOIN_MEMORY=<MB> fixa a memória do jogo; JOIN_HORIZON=<json> grava a
  * escolha da página Horizontes antes de abrir (ex.: {"enabled":true}).
+ * JOIN_CRASH=<mod.jar> tira esse mod antes de abrir, derruba o jogo quando o erro aparece e manda o relato para o servidor
+ * de sessão de JOIN_SESSION (ponha um local, com --minecraft).
  * SMOKE_WAIT_MS: quanto tempo o jogo fica aberto antes de ser encerrado (padrão 240 s).
  */
 import { app } from 'electron'
 import { createServer } from 'node:http'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dir = process.env.SMOKE_DIR
@@ -56,7 +59,12 @@ void app.whenReady().then(async () => {
   try {
     const { loadConfig, updateConfig } = await import('../src/main/config')
     const { tapEvents } = await import('../src/main/events')
+    let crashed = false
     tapEvents((channel, payload) => {
+      if (channel === 'game:crash') {
+        crashed = true
+        say(`erro: ${JSON.stringify(payload)}`)
+      }
       if (channel === 'game:log') {
         const { stream, line } = payload as { stream: string; line: string }
         say(`game/${stream}: ${line}`)
@@ -70,7 +78,7 @@ void app.whenReady().then(async () => {
     await loadConfig()
     await updateConfig({
       nickname: process.env.JOIN_NICK ?? 'TesteMirai',
-      modpack: { repo: 'local/mirai-modpack', ref: 'main' },
+      modpack: { repo: process.env.JOIN_REPO ?? 'local/mirai-modpack', ref: 'main' },
       session: { mode: process.env.JOIN_SESSION ? 'join' : 'solo', joinAddress: process.env.JOIN_SESSION ?? '', joinPassword: process.env.JOIN_PASSWORD ?? '' },
       ...(process.env.JOIN_MEMORY ? { memoryAuto: false, memoryMb: Number(process.env.JOIN_MEMORY) } : {}),
       ...(process.env.JOIN_HORIZON ? { horizon: JSON.parse(process.env.JOIN_HORIZON) } : {})
@@ -85,10 +93,24 @@ void app.whenReady().then(async () => {
 
     const { launchGame, stopGame, isGameRunning } = await import('../src/main/launch')
     const waitMs = Number(process.env.SMOKE_WAIT_MS ?? 240_000)
+    const instance = join(dir, 'MiraiLauncher', 'instances', result.instanceId)
+    if (process.env.JOIN_CRASH) rmSync(join(instance, 'mods', process.env.JOIN_CRASH))
     say(`Lançando e entrando em ${process.env.JOIN_SERVER} (fica aberto ${waitMs / 1000} s)...`)
     await launchGame({ instanceId: result.instanceId, joinServer: process.env.JOIN_SERVER })
     const deadline = Date.now() + waitMs
-    while (Date.now() < deadline && isGameRunning()) await new Promise((r) => setTimeout(r, 2000))
+    while (Date.now() < deadline && isGameRunning()) {
+      await new Promise((r) => setTimeout(r, 2000))
+      const reports = process.env.JOIN_CRASH && existsSync(join(instance, 'crash-reports')) ? readdirSync(join(instance, 'crash-reports')) : []
+      const { pid } = (await import('../src/main/launch')).gameState()
+      // O jogo fica parado na tela de erro: fecha como o Gerenciador de Tarefas.
+      if (reports.length && pid) execFileSync('taskkill', ['/F', '/PID', String(pid)])
+    }
+    if (process.env.JOIN_CRASH) {
+      await new Promise((r) => setTimeout(r, 2000))
+      if (!crashed) throw new Error('o launcher não percebeu o erro')
+      const { deliverCrash, prepareCrash } = await import('../src/main/crash')
+      say(`relato: ${JSON.stringify(await prepareCrash())} ${JSON.stringify(await deliverCrash('teste do launcher'))}`)
+    }
     if (isGameRunning()) {
       stopGame()
       await new Promise((r) => setTimeout(r, 5000))

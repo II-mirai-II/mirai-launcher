@@ -1,11 +1,12 @@
 import { createPublicKey, createVerify, randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createSessionServer, MOJANG_FILE, RELEASE_FILE, REQUESTS_FILE, type SessionServer } from '../src/session-server/server'
+import { buildZip } from '../src/main/zip-write'
+import { createSessionServer, MOJANG_FILE, RELEASE_FILE, REPORTS_DIR, REQUESTS_FILE, type SessionServer } from '../src/session-server/server'
 import { offlineUuid, undashedUuid } from '../src/shared/uuid'
 import { makePng } from './helpers'
 
@@ -460,6 +461,64 @@ describe('whitelist (/mirai/access): o launcher sabe antes de abrir o jogo', () 
     const res = await register('SemPasta', 'client-sempasta-01')
     const { accessToken } = (await res.json()) as { accessToken: string }
     expect(await (await post('/mirai/access', { accessToken })).json()).toEqual({ status: 'unknown' })
+  })
+})
+
+describe('relatos de erro do jogo (/mirai/report)', () => {
+  let base: string
+  let srv: SessionServer
+  let url: string
+  const zip = buildZip([{ name: 'resumo.txt', data: Buffer.from('oi') }])
+  const tokenOf = async (nickname: string): Promise<string> => {
+    const res = await fetch(`${url}/mirai/register`, { method: 'POST', body: JSON.stringify({ nickname, clientId: `client-${nickname}-0001` }) })
+    return ((await res.json()) as { accessToken: string }).accessToken
+  }
+  const report = (token: string, body: Buffer = zip, meta: unknown = {}) =>
+    fetch(`${url}/mirai/report`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'X-Mirai-Report': Buffer.from(JSON.stringify(meta)).toString('base64') },
+      body: new Uint8Array(body)
+    })
+  const saved = async (): Promise<string[]> => (await readdir(join(base, REPORTS_DIR)).catch(() => [] as string[])).sort()
+
+  beforeAll(async () => {
+    base = await mkdtemp(join(tmpdir(), 'mirai-session-rel-'))
+    srv = createSessionServer({ dataDir: base, port: 0, minecraftDir: base })
+    url = `http://127.0.0.1:${(await srv.start()).port}`
+  }, 60_000)
+  afterAll(async () => {
+    await srv.stop()
+    await rm(base, { recursive: true, force: true })
+  })
+
+  it('guarda o .zip e quem mandou, só com os campos conhecidos e sem passar do tamanho', async () => {
+    const res = await report(await tokenOf('Caiu'), zip, { reason: 'report', message: 'ç'.repeat(900), nick: 'Outro', bytes: 'x', lixo: 'y' })
+    expect(res.status).toBe(200)
+    const [json, file] = await saved()
+    expect(file).toMatch(/^\d{4}-\d\d-\d\d_\d{9}_Caiu\.zip$/)
+    expect(await readFile(join(base, REPORTS_DIR, file))).toEqual(zip)
+    expect(JSON.parse(await readFile(join(base, REPORTS_DIR, json), 'utf8'))).toEqual({ nick: 'Caiu', at: expect.any(Number), bytes: zip.length, reason: 'report', message: 'ç'.repeat(500) })
+  })
+
+  it('recusa quem não tem token, o que não é zip e o que passa do tamanho', async () => {
+    const before = await saved()
+    expect((await report('nao-existe')).status).toBe(403)
+    const token = await tokenOf('Curioso')
+    expect((await report(token, Buffer.alloc(100, 65))).status).toBe(400)
+    expect((await report(token, Buffer.concat([zip, Buffer.alloc(9 * 1024 * 1024)]))).status).toBe(413)
+    expect(await saved()).toEqual(before)
+  })
+
+  it('cinco por hora de cada jogador, e o que foi recusado não conta', async () => {
+    const token = await tokenOf('Insistente')
+    await report(token, Buffer.alloc(100, 65))
+    for (let i = 0; i < 5; i++) expect((await report(token)).status).toBe(200)
+    expect((await report(token)).status).toBe(429)
+    expect((await report(await tokenOf('Vizinho'))).status).toBe(200)
+  })
+
+  it('no launcher de cada um (solo, LAN) não existe', async () => {
+    expect((await fetch(`${root}/mirai/report`, { method: 'POST', body: new Uint8Array(zip) })).status).toBe(404)
   })
 })
 
