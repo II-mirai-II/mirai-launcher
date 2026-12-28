@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { GRAPHICS_PRESETS, isGraphicsPreset, PRESET_KEY, reasonText, type GraphicsChoice, type GraphicsPreset } from '@shared/graphics'
+import type { FluidityConfig } from '@shared/fluidity'
 import { DEFAULT_SHADER } from '@shared/shaders'
 import type { GraphicsStatus, ShaderImport, ShaderInfo } from '@shared/types'
 import { Icon } from '../components/Icon'
 import { ShaderStage } from '../components/ShaderStage'
 import { NO_SHADER, shaderImage, type Scene } from '../components/shaderImages'
-import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress } from '../components/ui'
+import { Badge, Banner, Button, Card, PageHeader, Select, TaskProgress, Toggle } from '../components/ui'
 import { benchmarkGpu } from '../gpu-benchmark'
 import { useT, type Translator } from '../i18n'
 import { attempt, useStore } from '../store'
@@ -25,6 +26,7 @@ function LevelPicker({ status, viewing, choice, onChoose }: { status: GraphicsSt
       active ? 'border-accent bg-accent/20 text-ink shadow-[0_10px_28px_-14px_rgb(139_123_255/0.9)]' : 'border-line/80 bg-panel/70 hover:border-accent/60 hover:bg-panel2/80'
     }`
   const rd = status.presets[effective]?.renderDistance
+  const scale = effective === 'minimo' ? undefined : viewing?.fit.scale[effective]
   return (
     <Card title={t('shaders.levelTitle')} subtitle={t('shaders.levelHint')}>
       <div role="group" aria-label={t('shaders.levelTitle')} className="grid grid-cols-[1.35fr_repeat(6,1fr)] gap-2">
@@ -50,7 +52,8 @@ function LevelPicker({ status, viewing, choice, onChoose }: { status: GraphicsSt
       <p className="mt-3 text-xs text-muted">
         <Icon name="star" className="mr-1 inline h-3 w-3 align-[-1px] text-warn" />
         {viewing ? t('shaders.levelNote', { shader: viewing.name, level: t(PRESET_KEY[recommended]) }) : t('shaders.levelNotePlain', { level: t(PRESET_KEY[recommended]) })}{' '}
-        {rd && t('shaders.levelDistance', { level: t(PRESET_KEY[effective]), rd })}
+        {rd && t('shaders.levelDistance', { level: t(PRESET_KEY[effective]), rd })}{' '}
+        {scale !== undefined && scale < 100 && t('shaders.levelUpscale', { scale })}
       </p>
     </Card>
   )
@@ -184,6 +187,49 @@ function ShaderCard({ shader, level, scene, viewing, inUse, onView, t }: { shade
   )
 }
 
+/** Upscaler e resposta rápida: a sugestão, o FPS de cada tamanho de imagem e a escolha do jogador. */
+function FluidityCard({ fluidity, onChange }: { fluidity: NonNullable<GraphicsStatus['fluidity']>; onChange: (patch: Partial<FluidityConfig>) => void }) {
+  const t = useT()
+  const { config, suggested, options } = fluidity
+  const size = (scale: number): string => (scale === 100 ? t('fluidity.full') : t('fluidity.scale', { scale }))
+  const choices: Array<{ value: FluidityConfig['upscale']; title: string; detail: string }> = [
+    { value: 'auto', title: t('shaders.auto'), detail: size(suggested) },
+    // O nível aparece porque, no automático, ele muda com o tamanho: sem o upscaler, pode cair um degrau.
+    ...options.map(({ scale, level, fps }) => ({ value: scale, title: scale === 100 ? t('fluidity.off') : t('fluidity.scale', { scale }), detail: fps === null ? '\u00a0' : `${t(PRESET_KEY[level])} · ${t('shaders.fps', { fps })}` }))
+  ]
+  return (
+    <Card title={t('fluidity.title')} subtitle={t('fluidity.hint')}>
+      <h3 className="text-sm font-semibold">{t('fluidity.upscaler')}</h3>
+      <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted">{t('fluidity.upscalerHint')}</p>
+      <div role="group" aria-label={t('fluidity.upscaler')} className="mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}>
+        {choices.map(({ value, title, detail }) => {
+          const active = value === config.upscale
+          return (
+            <button
+              key={value}
+              type="button"
+              data-upscale={value}
+              aria-pressed={active}
+              onClick={() => onChange({ upscale: value })}
+              className={`menu-button relative flex h-[60px] min-w-0 flex-col items-center justify-center rounded-xl border px-1 text-center ${
+                active ? 'border-accent bg-accent/20 shadow-[0_10px_28px_-14px_rgb(139_123_255/0.9)]' : 'border-line/80 bg-panel/70 hover:border-accent/60 hover:bg-panel2/80'
+              }`}
+            >
+              {value === suggested && <Icon name="star" className="absolute top-1.5 right-1.5 h-3 w-3 text-warn" />}
+              <span className="text-sm font-semibold">{title}</span>
+              <span className="text-[11px] text-muted">{detail}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mt-5 border-t border-line/70 pt-4">
+        <Toggle checked={config.response} onChange={(response) => onChange({ response })} label={t('fluidity.response')} />
+        <p className="mt-2 max-w-3xl text-xs leading-relaxed text-muted">{t('fluidity.responseHint')}</p>
+      </div>
+    </Card>
+  )
+}
+
 /** Por que este nível: o que o launcher leu do PC, a medição de placa desconhecida e o botão de restaurar. */
 function Analysis({ status, onStatus }: { status: GraphicsStatus; onStatus: (s: GraphicsStatus) => void }) {
   const [busy, setBusy] = useState(false)
@@ -221,7 +267,7 @@ function Analysis({ status, onStatus }: { status: GraphicsStatus; onStatus: (s: 
             {hw.vrr && ` · ${t(hw.vrr.on ? 'settings.vrrOn' : 'settings.vrrOff', { tech: hw.vrr.tech === 'gsync' ? 'G-Sync' : 'FreeSync' })}`}
           </li>
         )}
-        <li>{t('settings.budget', { budget: detected.scores.budget })}</li>
+        {!detected.reasons.some((r) => r.key === 'hw.goal' || r.key === 'hw.goalClose') && <li>{t('settings.budget', { budget: detected.scores.budget })}</li>}
         {detected.detailPreset !== detected.preset && <li>{t('settings.detailCap', { preset: label(detected.detailPreset) })}</li>}
         {detected.hybrid && <li>{t('settings.hybrid')}</li>}
       </ul>
@@ -451,6 +497,17 @@ export function Shaders() {
         <Card>
           <p className="text-sm text-muted">{t('shaders.oldPack')}</p>
         </Card>
+      )}
+
+      {status.fluidity && (
+        <FluidityCard
+          fluidity={status.fluidity}
+          onChange={async (patch) => {
+            await saveConfig({ fluidity: { ...status.fluidity!.config, ...patch } })
+            const s = await attempt(() => window.mirai.invoke('graphics:status'))
+            if (s) setStatus(s)
+          }}
+        />
       )}
 
       <Analysis status={status} onStatus={setStatus} />

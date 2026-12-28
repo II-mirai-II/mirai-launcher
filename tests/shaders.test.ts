@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { classifyHardware, vendorOf, type GraphicsChoice, type HardwareInfo } from '../src/shared/graphics'
 import { DEFAULT_HUD, hudFile, normalizeHud } from '../src/shared/hud'
-import { DEFAULT_SHADER, fitShader, sameSite, SHADER_LEVELS } from '../src/shared/shaders'
+import { DEFAULT_SHADER, fitShader, nearGoal, recommendedLevel, sameSite, SHADER_LEVELS } from '../src/shared/shaders'
 import type { PackShader, PackState } from '../src/shared/types'
 import { validatePackManifest } from '../src/main/modpack-core'
 import { makeZip } from './helpers'
@@ -53,9 +53,38 @@ describe('recomendação por shader', () => {
   })
 
   it('monitor de 120 Hz ou mais pede mais FPS, então um nível menor', () => {
-    const s = shader('leve', [14, 12, 10, 8, 6])
-    expect(fitShader(s, v).level).toBe('medio')
-    expect(fitShader(s, v).fps.medio!).toBeGreaterThanOrEqual(80)
+    const f = fitShader(shader('leve', [14, 12, 9, 6.5, 6]), v)
+    expect(f.level).toBe('baixo')
+    expect(f.fps.baixo!).toBeGreaterThanOrEqual(85)
+  })
+
+  it('a meta são os quadros do monitor, no visual mais bonito que os entrega', () => {
+    const at = (gpu: string, vram: number, refreshHz: number) => {
+      const hw = { ...pc(gpu, vram, 'AMD Ryzen 7 7800X3D 8-Core Processor', 16), display: { width: 1920, height: 1080, refreshHz } }
+      return classifyHardware(hw, recommendedLevel(shader(DEFAULT_SHADER, [11.4, 9.2, 7.8, 6.5, 6.2])))
+    }
+    // Em 60 Hz sobra placa: a tabela de notas daria o Médio e deixaria beleza na mesa.
+    expect(at('NVIDIA GeForce GTX 1660', 6144, 60)).toMatchObject({ preset: 'alto', memoryCap: 'alto' })
+    expect(at('NVIDIA GeForce RTX 4060', 8192, 60).preset).toBe('ultra')
+    // Quanto mais Hz, mais leve; e nunca abaixo do que rende quadros.
+    expect([60, 100, 144, 240].map((hz) => at('NVIDIA GeForce RTX 2060', 8192, hz).preset)).toEqual(['ultra', 'ultra', 'alto', 'baixo'])
+    expect(at('NVIDIA GeForce RTX 4060', 8192, 144).reasons.map((r) => r.key)).toContain('hw.goal')
+    expect(at('NVIDIA GeForce GTX 1050 Ti', 4096, 144).reasons.map((r) => r.key)).toContain('hw.goalClose')
+  })
+
+  it('sem alcançar a meta, só desce enquanto isso rende quadros', () => {
+    const fps: Record<string, number> = { a: 80, b: 96, c: 100, d: 101 }
+    expect(nearGoal(Object.keys(fps), (k) => fps[k], v)).toBe('b')
+    // Processador no limite: baixar o nível não traria mais quadros, então fica o mais bonito.
+    expect(nearGoal(['a', 'b', 'c'], () => 90, v)).toBe('a')
+  })
+
+  it('o shader só sai da recomendação quando nem o nível mais leve chega a 60 FPS', () => {
+    const general = recommendedLevel(shader(DEFAULT_SHADER, [11.4, 9.2, 7.8, 6.5, 6.2]))
+    expect(classifyHardware(pc('NVIDIA GeForce GTX 1050 Ti', 4096), general).preset).toBe('muito-baixo')
+    expect(classifyHardware(pc('Intel(R) UHD Graphics 620', null), general).preset).toBe('minimo')
+    // Pack sem medição: vale a tabela de notas, como antes.
+    expect(classifyHardware(PC, recommendedLevel(shader(DEFAULT_SHADER))).preset).toBe(v.preset)
   })
 
   it('quem escolhe um shader nunca recebe o nível sem shader, mas é avisado do peso', () => {
@@ -68,7 +97,7 @@ describe('recomendação por shader', () => {
     const s = shader('x', [12, 10, 9, 8, 7])
     const strong = fitShader(s, classifyHardware(pc('NVIDIA GeForce RTX 4080', 16384)))
     expect(strong.fps.ultra!).toBeGreaterThan(fitShader(s, v).fps.ultra!)
-    expect(strong.fps['muito-baixo']!).toBeLessThanOrEqual(130)
+    expect(strong.fps['muito-baixo']!).toBeLessThanOrEqual(200)
   })
 
   it('sem medição, sugere um nível abaixo do geral e não inventa FPS', () => {
@@ -138,7 +167,7 @@ describe('troca de shader pelo launcher, abrindo o jogo de verdade', async () =>
   let state: PackState
 
   const iris = (): Promise<string> => readFile(join(dir, 'config/iris.properties'), 'utf8')
-  const open = (id: string, choice: GraphicsChoice = 'medio'): Promise<void> => applyClientDefaults({ instanceDir: dir, state, choice, shader: id, minecraft: '1.21.1', log: () => {} })
+  const open = (id: string, choice: GraphicsChoice = 'medio'): Promise<unknown> => applyClientDefaults({ instanceDir: dir, state, choice, shader: id, minecraft: '1.21.1', log: () => {} })
   const byId = (id: string): PackShader => state.client!.shaders!.find((s) => s.id === id)!
 
   beforeEach(async () => {

@@ -7,6 +7,8 @@
  *   SMOKE_DIR=<dados> PACK_DIR=<pasta do modpack> JOIN_SESSION=host:porta JOIN_PASSWORD=<senha> JOIN_SERVER=host:porta \
  *     electron out/main/join-smoke.js
  *
+ * JOIN_SESSION vazio joga sem servidor de sessão; JOIN_MEMORY=<MB> fixa a memória do jogo; JOIN_HORIZON=<json> grava a
+ * escolha da página Horizontes antes de abrir (ex.: {"enabled":true}).
  * SMOKE_WAIT_MS: quanto tempo o jogo fica aberto antes de ser encerrado (padrão 240 s).
  */
 import { app } from 'electron'
@@ -58,6 +60,8 @@ void app.whenReady().then(async () => {
       if (channel === 'game:log') {
         const { stream, line } = payload as { stream: string; line: string }
         say(`game/${stream}: ${line}`)
+      } else if (channel === 'game:state') {
+        say(`estado: ${JSON.stringify(payload)}`)
       } else if (channel === 'task:progress') {
         const p = payload as { stage: string; message: string; current: number; total: number }
         progress(p.stage, p.message, p.current, p.total)
@@ -67,7 +71,9 @@ void app.whenReady().then(async () => {
     await updateConfig({
       nickname: process.env.JOIN_NICK ?? 'TesteMirai',
       modpack: { repo: 'local/mirai-modpack', ref: 'main' },
-      session: { mode: 'join', joinAddress: process.env.JOIN_SESSION ?? '', joinPassword: process.env.JOIN_PASSWORD ?? '' }
+      session: { mode: process.env.JOIN_SESSION ? 'join' : 'solo', joinAddress: process.env.JOIN_SESSION ?? '', joinPassword: process.env.JOIN_PASSWORD ?? '' },
+      ...(process.env.JOIN_MEMORY ? { memoryAuto: false, memoryMb: Number(process.env.JOIN_MEMORY) } : {}),
+      ...(process.env.JOIN_HORIZON ? { horizon: JSON.parse(process.env.JOIN_HORIZON) } : {})
     })
 
     const { checkPack, syncPack } = await import('../src/main/modpack')

@@ -11,8 +11,8 @@
  * estado da atualização do launcher (estados falsos: nada é baixado nem instalado); SMOKE_ACCESS=1 percorre as
  * janelas de liberação na whitelist, com um servidor de sessão local (só o modpack e a abertura do jogo são falsos);
  * SMOKE_VRR=1 mostra os avisos de G-Sync e FreeSync: primeiro com o que este PC responder, depois com respostas falsas
- * do driver; SMOKE_PACK=<mirai-pack.json> cria uma instância com o catálogo de shaders desse manifesto e percorre a página
- * Shaders (escolher, comparar, cenas, níveis); com SMOKE_ZIPS=<pasta com os zips>, também aplica cada shader em cada
+ * do driver; SMOKE_PACK=<mirai-pack.json> cria uma instância com o catálogo desse manifesto e percorre as páginas
+ * Shaders (escolher, comparar, cenas, níveis) e Horizontes (ligar baixa o mod de verdade: usa a internet); com SMOKE_ZIPS=<pasta com os zips>, também aplica cada shader em cada
  * nível, como o Jogar faz, e grava o resultado em shaders-aplicados.json (usa a internet). As subabas de Configurações são sempre percorridas.
  */
 import { app, BrowserWindow, ipcMain, type WebContentsView } from 'electron'
@@ -21,8 +21,11 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readF
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { FLUIDITY_FILE } from '../src/shared/fluidity'
 import { isLanguage, translate, type Language, type MessageKey } from '../src/shared/i18n'
-import type { AppConfig, AppInfo, PackShader, PackState, UpdateState } from '../src/shared/types'
+import type { HorizonConfig } from '../src/shared/horizon'
+import type { AppConfig, AppInfo, GraphicsStatus, HorizonStatus, PackShader, PackState, UpdateState } from '../src/shared/types'
 
 const dir = process.env.SMOKE_DIR
 const shots = process.env.SHOTS_DIR
@@ -628,7 +631,7 @@ async function applyEveryShader(root: string): Promise<void> {
 }
 
 /** Página Shaders (SMOKE_PACK): cada cartão, a comparação, as cenas, os níveis e o botão de voltar ao recomendado. */
-async function shadersFlow(win: BrowserWindow, shot: (name: string) => Promise<void>): Promise<void> {
+async function shadersFlow(win: BrowserWindow, shot: (name: string) => Promise<void>, root: string): Promise<void> {
   const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
   const check = (ok: boolean, what: string): void => {
     if (!ok) throw new Error(`shaders: ${what}`)
@@ -637,6 +640,28 @@ async function shadersFlow(win: BrowserWindow, shot: (name: string) => Promise<v
   const config = (): Promise<AppConfig> => js(`window.mirai.invoke('config:get')`)
   const click = (selector: string): Promise<unknown> => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('não achei ' + ${JSON.stringify(selector)}); e.click() })()`)
   const title = (): Promise<string> => js(`document.querySelector('h3').textContent`)
+
+  /** Cartão Fluidez: cada tamanho da imagem e a resposta rápida vão para o arquivo do mod na hora. */
+  const fluidityFlow = async (): Promise<void> => {
+    const file = (): object => JSON.parse(readFileSync(join(root, FLUIDITY_FILE), 'utf8')) as object
+    const { suggested, options } = (await js<GraphicsStatus>(`window.mirai.invoke('graphics:status')`)).fluidity!
+    say(`imagem sugerida: ${suggested}%, opções ${JSON.stringify(options)}`)
+    await js(`document.querySelector('[data-upscale="auto"]').closest('[role="group"]').scrollIntoView({ block: 'center' })`)
+    await wait(250)
+    await shot('f-fluidez')
+    for (const value of [...options.map((o) => o.scale), 'auto' as const]) {
+      await click(`[data-upscale="${value}"]`)
+      await waitFor(win, `document.querySelector('[data-upscale="${value}"]').getAttribute('aria-pressed') === 'true'`, `imagem em ${value}`)
+      const want = { resposta: true, escala: value === 'auto' ? suggested : value }
+      check(isDeepStrictEqual(file(), want), `imagem em ${value}: o jogo recebe ${JSON.stringify(want)}`)
+    }
+    const toggle = `[...document.querySelectorAll('label')].find((e) => e.textContent.includes(${JSON.stringify(L('fluidity.response'))})).querySelector('input')`
+    for (const on of [false, true]) {
+      await js(`${toggle}.click()`)
+      await waitFor(win, `${toggle}.checked === ${on}`, `resposta rápida ${on}`)
+      check(isDeepStrictEqual(file(), { resposta: on, escala: suggested }), `resposta rápida ${on ? 'ligada' : 'desligada'} no arquivo do jogo`)
+    }
+  }
   await waitFor(win, `document.querySelector('[data-shader]')`, 'cartões dos shaders')
   const ids = await js<string[]>(`[...document.querySelectorAll('[data-shader]')].map((e) => e.dataset.shader)`)
   say(`shaders: ${ids.join(', ')}`)
@@ -678,11 +703,88 @@ async function shadersFlow(win: BrowserWindow, shot: (name: string) => Promise<v
   await waitFor(win, `document.body.textContent.includes(${JSON.stringify(L('shaders.usingRecommended'))})`, 'voltar ao recomendado')
   const c = await config()
   check(c.shader === 'complementary' && c.graphicsTier === 'auto', 'o recomendado volta ao Complementary no automático')
+  await fluidityFlow()
   win.setSize(900, 600)
   await wait(500)
   await shot('z-minima')
   win.setSize(1120, 740)
   await wait(400)
+}
+
+/**
+ * Página Horizontes (SMOKE_PACK): a sugestão, ligar (baixa o mod), cada opção, o aviso com o jogo aberto, voltar ao
+ * recomendado e desligar (o jar sai).
+ */
+async function horizonsFlow(win: BrowserWindow, shot: (name: string) => Promise<void>, root: string): Promise<void> {
+  const js = <T,>(code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) throw new Error(`horizontes: ${what}`)
+    say(`ok: ${what}`)
+  }
+  const config = async (): Promise<HorizonConfig> => (await js<AppConfig>(`window.mirai.invoke('config:get')`)).horizon
+  const status = (): Promise<HorizonStatus> => js(`window.mirai.invoke('horizon:status')`)
+  const click = (selector: string): Promise<unknown> => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) throw new Error('não achei ' + ${JSON.stringify(selector)}); e.click() })()`)
+  const has = (text: string): string => `document.body.textContent.includes(${JSON.stringify(text)})`
+  const jars = (): string[] => (existsSync(join(root, 'mods')) ? readdirSync(join(root, 'mods')) : [])
+  await waitFor(win, `document.querySelector('[data-option]')`, 'opções do horizonte')
+  const first = await status()
+  const best = first.best!
+  const { file } = (JSON.parse(readFileSync(process.env.SMOKE_PACK!, 'utf8')) as { client: { horizon: { file: string } } }).client.horizon
+  say(`sugestão: ${best.distance} chunks em ${best.quality}, distância de renderização ${best.renderDistance}, nível ${best.level}, FPS ${JSON.stringify(first.fps)}, falta ${JSON.stringify(best.limits)}`)
+  for (const scene of ['shaders.sunset', 'shaders.night', 'shaders.day'] as const) {
+    await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(L(scene))}).click()`)
+    await wait(400)
+    await shot(`a-${scene.slice(8)}`)
+  }
+
+  await click('[data-action="on"]')
+  await wait(300)
+  await shot('b-baixando')
+  await waitFor(win, `document.querySelector('[data-action="off"]')`, 'baixar e ligar', 180_000)
+  check((await config()).enabled && (await config()).auto, 'ligou seguindo a sugestão')
+  check(jars().join() === file, 'o jar do mod entrou em mods/')
+  await wait(400)
+  await shot('c-ligado')
+
+  // Um valor de cada linha que não seja o sugerido, e a volta: escolher de novo o sugerido volta a seguir a sugestão.
+  const other = { distance: best.distance === 256 ? 64 : 256, near: best.renderDistance === 10 ? 8 : 10, quality: best.quality === 'alta' ? 'baixa' : 'alta' }
+  for (const [name, value] of Object.entries(other)) {
+    await click(`[data-option="${name}-${value}"]`)
+    await waitFor(win, `document.querySelector('[data-option="${name}-${value}"]').getAttribute('aria-pressed') === 'true'`, `opção ${name} ${value}`)
+  }
+  const own = await config()
+  check(!own.auto && own.distance === other.distance && own.renderDistance === other.near && own.quality === other.quality, 'as escolhas do jogador foram gravadas')
+  await js(`document.querySelector('[data-option]').closest('section, div').scrollIntoView({ block: 'center' })`)
+  await wait(300)
+  await shot('d-personalizado')
+  for (const [name, value] of [['distance', best.distance], ['near', best.renderDistance], ['quality', best.quality]] as const) {
+    await click(`[data-option="${name}-${value}"]`)
+    await waitFor(win, `document.querySelector('[data-option="${name}-${value}"]').getAttribute('aria-pressed') === 'true'`, `voltar ${name}`)
+  }
+  check((await config()).auto, 'escolher os valores sugeridos volta a seguir a sugestão')
+  await click(`[data-option="distance-${other.distance}"]`)
+  await waitFor(win, has(L('horizons.useRecommended')), 'botão de voltar ao recomendado')
+  await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(L('horizons.useRecommended'))}).click()`)
+  await waitFor(win, `!${has(L('horizons.useRecommended'))}`, 'usar o recomendado')
+  check((await config()).auto, 'usar o recomendado volta a seguir a sugestão')
+
+  // Com o jogo aberto, a página avisa que vale na próxima vez.
+  win.webContents.send('game:state', { running: true, instanceId: 'teste-shaders', pid: null })
+  await waitFor(win, has(L('horizons.nextLaunch')), 'aviso com o jogo aberto')
+  await js(`window.scrollTo(0, 0); document.querySelector('main, [data-scroll]')?.scrollTo?.(0, 0)`)
+  await wait(300)
+  await shot('e-jogo-aberto')
+  win.webContents.send('game:state', { running: false, instanceId: null, pid: null })
+  await waitFor(win, `!${has(L('horizons.nextLaunch'))}`, 'fim do aviso')
+
+  win.setSize(900, 600)
+  await wait(500)
+  await shot('f-minima')
+  win.setSize(1120, 740)
+  await wait(400)
+  await click('[data-action="off"]')
+  await waitFor(win, `document.querySelector('[data-action="on"]')`, 'desligar')
+  check(!(await config()).enabled && jars().length === 0, 'desligou e o jar saiu de mods/')
 }
 
 /** Subabas de Configurações: cada botão abre a tela dele, Voltar e Esc voltam à lista, e o medidor grava na hora. */
@@ -759,7 +861,7 @@ async function settingsFlow(win: BrowserWindow, shot: (name: string) => Promise<
 
 const LANG: Language = isLanguage(process.env.SMOKE_LANG) ? process.env.SMOKE_LANG : 'pt'
 const L = (key: MessageKey): string => translate(LANG, key)
-const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.shaders', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
+const PAGES = (['nav.play', 'nav.versions', 'nav.modpack', 'nav.customize', 'nav.shaders', 'nav.horizons', 'nav.session', 'nav.settings', 'nav.credits'] as const).map(L)
 
 void app.whenReady().then(async () => {
   try {
@@ -875,7 +977,8 @@ void app.whenReady().then(async () => {
         writeFileSync(join(shots, `${prefix}${name}.png`), (await win.webContents.capturePage()).toPNG())
         say(`ok: ${prefix}${name}`)
       }
-      if (label === L('nav.shaders') && shaderPack) await shadersFlow(win, shot(`${PAGES.indexOf(label) + 1}`))
+      if (label === L('nav.shaders') && shaderRoot) await shadersFlow(win, shot(`${PAGES.indexOf(label) + 1}`), shaderRoot)
+      if (label === L('nav.horizons') && shaderRoot) await horizonsFlow(win, shot(`${PAGES.indexOf(label) + 1}`), shaderRoot)
       if (label === L('nav.settings')) await settingsFlow(win, shot(`${PAGES.indexOf(label) + 1}-`), clickButton)
     }
     say('UI SMOKE OK')

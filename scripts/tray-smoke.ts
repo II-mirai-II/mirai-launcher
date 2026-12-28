@@ -36,7 +36,10 @@ void app.whenReady().then(async () => {
     setupTray(win)
 
     check('janela visível antes do jogo', win.isVisible())
-    emit('game:state', { running: true, instanceId: 'teste', pid: 1 })
+    emit('game:state', { running: true, opening: true, instanceId: 'teste', pid: 1 })
+    await wait(300)
+    check('jogo abrindo, ainda sem janela: o launcher continua na tela', win.isVisible() && !inTray())
+    emit('game:state', { running: true, opening: false, instanceId: 'teste', pid: 1 })
     await wait(300)
     check('jogo abriu: janela escondida (fora da barra de tarefas)', !win.isVisible())
     check('jogo abriu: ícone na bandeja', inTray())

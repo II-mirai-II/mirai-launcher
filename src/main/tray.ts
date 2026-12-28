@@ -2,6 +2,7 @@ import { app, Menu, Tray, type BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { getConfig } from './config'
+import type { GameState } from '@shared/types'
 import { tapEvents } from './events'
 import { stopGame } from './launch'
 import { t } from './i18n'
@@ -72,8 +73,10 @@ export function setupTray(win: BrowserWindow): void {
     if (channel !== 'game:state') return
     // Uma falha aqui não pode atrapalhar quem emitiu o evento (o lançamento do jogo).
     try {
-      if ((payload as { running: boolean }).running) {
-        if (getConfig().trayWhilePlaying) toTray(win)
+      const game = payload as GameState
+      if (game.running) {
+        // Abrindo sem a janela de carregamento: some só quando a do jogo aparecer, ou a tela ficaria vazia.
+        if (!game.opening && getConfig().trayWhilePlaying) toTray(win)
       } else {
         leaveTray(win)
       }

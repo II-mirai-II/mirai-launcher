@@ -1,4 +1,5 @@
 import type { DisplayCheck } from './display'
+import type { HorizonConfig } from './horizon'
 import type { MemoryFailure } from './memory'
 import type { MinecraftNeoForgeGroup } from './neoforge'
 import type {
@@ -11,6 +12,7 @@ import type {
   GameLogLine,
   GameState,
   GraphicsStatus,
+  HorizonStatus,
   ShaderImport,
   Instance,
   InstanceView,
@@ -120,6 +122,13 @@ export interface IpcInvokeMap {
   'shaders:import': { req: { id: string; from: ShaderImport }; res: GraphicsStatus | null }
   /** Guarda a medição de uma placa fora da tabela (nota na escala GTX 1060 = 100). */
   'graphics:benchmark': { req: { gpu: string; score: number }; res: GraphicsStatus }
+
+  /** Sugestão de horizonte para este PC, o que está ligado e o FPS de cada opção. */
+  'horizon:status': { req: void; res: HorizonStatus }
+  /** Liga, desliga ou muda o horizonte. Ligar baixa o mod; o resto vale na próxima abertura do jogo. */
+  'horizon:set': { req: Partial<HorizonConfig>; res: HorizonStatus }
+  /** Apaga o terreno distante salvo neste computador. */
+  'horizon:clear-map': { req: void; res: HorizonStatus }
 
   /** Lê o monitor (Hz, G-Sync/FreeSync), ajusta o jogo na hora e devolve o aviso que o menu deve mostrar. */
   'display:check': { req: void; res: DisplayCheck }

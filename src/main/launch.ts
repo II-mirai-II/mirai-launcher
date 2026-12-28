@@ -15,6 +15,9 @@ import { getConfig } from './config'
 import { applyDisplay } from './display'
 import { emit, runTask } from './events'
 import { applyClientDefaults, chosenShader } from './graphics'
+import { prepareHorizon, writeHorizonConfig } from './horizon'
+import { gameWindowOpened } from '@shared/fluidity'
+import { applyFluidity, applyLoadingWindow } from './fluidity'
 import { applyHud } from './hud'
 import { applyKeybinds } from './keybinds'
 import { getInstance, isInstalled } from './instances'
@@ -32,9 +35,18 @@ let current: ChildProcess | null = null
 let currentInstanceId: string | null = null
 /** Preparação em andamento (Java, sessão, argumentos): o processo do jogo ainda não existe. */
 let launching = false
+/** Sem a janela de carregamento, o jogo passa até um minuto sem mostrar nada: o launcher continua na tela até ele aparecer. */
+let opening = false
+const OPENING_MAX_MS = 180_000
 
 export function gameState(): GameState {
-  return { running: current !== null, instanceId: currentInstanceId, pid: current?.pid ?? null }
+  return { running: current !== null, opening: current !== null && opening, instanceId: currentInstanceId, pid: current?.pid ?? null }
+}
+
+function windowOpened(child: ChildProcess): void {
+  if (!opening || current !== child) return
+  opening = false
+  emit('game:state', gameState())
 }
 
 export function isGameRunning(): boolean {
@@ -137,6 +149,7 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
     }
 
     const gamePath = paths.instanceDir(inst.id)
+    let loadingWindow = true
     await mkdir(`${gamePath}/mods`, { recursive: true })
 
     if (inst.origin === 'modpack') {
@@ -146,7 +159,8 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
         await applyDisplay(gamePath, log)
         const shader = chosenShader(packState, cfg.shader)
         if (shader) await ensureShader(gamePath, shader).catch((err: Error) => log(`⚠ ${t('log.shaderDownloadFailed', { shader: shader.name, error: err.message })}`))
-        await applyClientDefaults({
+        const horizon = await prepareHorizon(gamePath, packState.client.horizon, cfg.horizon.enabled, log)
+        const applied = await applyClientDefaults({
           instanceDir: gamePath,
           state: packState,
           choice: cfg.graphicsTier,
@@ -154,8 +168,15 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
           minecraft: inst.minecraft,
           javaExe: java.runtime.path,
           benchmark: cfg.gpuBenchmark,
+          horizon: horizon && cfg.horizon,
+          fluidity: cfg.fluidity,
           log
         })
+        if (horizon && applied.horizon) await writeHorizonConfig({ instanceDir: gamePath, mod: horizon, pair: applied.horizon, shader: applied.shader, threads: availableParallelism(), log })
+        if (packState.client.fluidity) {
+          await applyFluidity(gamePath, cfg.fluidity.response, applied.scale)
+          loadingWindow = await applyLoadingWindow(gamePath, applied.nvidia)
+        }
         await applyKeybinds(gamePath, packState, log)
         await applyHud(gamePath, cfg.hud)
       }
@@ -202,12 +223,15 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
 
     current = child
     currentInstanceId = inst.id
+    opening = !loadingWindow
+    if (opening) setTimeout(() => windowOpened(child), OPENING_MAX_MS).unref()
     let outOfMemory: MemoryFailure | null = null
-    const watchMemory = (line: string): void => {
+    const watch = (line: string): void => {
       outOfMemory ??= memoryFailure(line)
+      if (opening && gameWindowOpened(line)) windowOpened(child)
     }
-    pipeLines(child.stdout, 'stdout', watchMemory)
-    pipeLines(child.stderr, 'stderr', watchMemory)
+    pipeLines(child.stdout, 'stdout', watch)
+    pipeLines(child.stderr, 'stderr', watch)
     log(t('log.started', { pid: child.pid ?? '?', session: session.apiRoot }))
     emit('game:state', gameState())
 
@@ -216,6 +240,7 @@ async function prepareAndSpawn({ instanceId, joinServer, checkAccess: mustBeAllo
       log(t('log.exited', { code: code ?? '?' }))
       current = null
       currentInstanceId = null
+      opening = false
       emit('game:state', gameState())
       // Fechou por falta de memória: diz o que houve, em vez de o launcher só voltar à tela.
       if (code !== 0 && outOfMemory) emit('game:memory', { kind: outOfMemory })

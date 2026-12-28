@@ -191,7 +191,7 @@ export function Play() {
                     {t('play.updateBadge', { from: packCheck.installedVersion ?? '', to: packCheck.remote.version })}
                   </Badge>
                 )}
-                {runningThis && <Badge tone="ok">{t('play.running')}</Badge>}
+                {runningThis && <Badge tone="ok">{t(game.opening ? 'play.opening' : 'play.running')}</Badge>}
               </div>
             </div>
 
@@ -222,6 +222,7 @@ export function Play() {
           </div>
         )}
         <div className="mt-4 space-y-3 empty:hidden">
+          {runningThis && game.opening && <Banner tone="info">{t('play.openingHint')}</Banner>}
           <TaskProgress event={tasks.modpack} />
           <TaskProgress event={tasks.launch} />
           <TaskProgress event={tasks.version} />

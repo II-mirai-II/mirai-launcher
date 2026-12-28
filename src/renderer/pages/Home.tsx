@@ -65,18 +65,23 @@ export function Home() {
   const play: MenuItem = {
     page: 'play',
     icon: 'play',
-    label: game.running ? t('home.gameRunning') : t('nav.play'),
+    label: game.opening ? t('play.opening') : game.running ? t('home.gameRunning') : t('nav.play'),
     detail: game.running ? t('home.gameRunningDetail') : active ? `${active.name} · NeoForge ${active.neoforge}` : t('home.noInstance')
   }
-  const items: MenuItem[] = [
-    { page: 'customize', icon: 'user', label: t('nav.customize'), detail: t('home.customizeDetail') },
-    { page: 'shaders', icon: 'shaders', label: t('nav.shaders'), detail: t('home.shadersDetail') },
-    { page: 'session', icon: 'session', label: t('nav.session'), detail: t(SESSION_KEY[config.session.mode]) }
+  // Uma linha com dois itens é uma linha dividida: o menu cabe inteiro na janela mínima.
+  const rows: MenuItem[][] = [
+    [{ page: 'customize', icon: 'user', label: t('nav.customize'), detail: t('home.customizeDetail') }],
+    [
+      { page: 'shaders', icon: 'shaders', label: t('nav.shaders'), detail: t('home.shadersDetail') },
+      { page: 'horizons', icon: 'horizon', label: t('nav.horizons'), detail: t('home.horizonsDetail') }
+    ],
+    [{ page: 'session', icon: 'session', label: t('nav.session'), detail: t(SESSION_KEY[config.session.mode]) }],
+    [
+      { page: 'modpack', icon: 'pack', label: t('nav.modpack'), detail: packName ?? (config.modpack.repo ? config.modpack.repo : t('home.modpackNone')) },
+      { page: 'versions', icon: 'versions', label: t('nav.versions'), detail: t.plural('home.instances', instances.length) }
+    ]
   ]
-  const pair: MenuItem[] = [
-    { page: 'modpack', icon: 'pack', label: t('nav.modpack'), detail: packName ?? (config.modpack.repo ? config.modpack.repo : t('home.modpackNone')) },
-    { page: 'versions', icon: 'versions', label: t('nav.versions'), detail: t.plural('home.instances', instances.length) }
-  ]
+  const packUpdate = <span className="h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]" title={t('home.updateAvailable')} />
 
   return (
     <div className="relative flex h-full flex-col">
@@ -120,21 +125,26 @@ export function Home() {
             primary
             badge={game.running ? <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-ok shadow-[0_0_10px_var(--color-ok)]" /> : null}
           />
-          {items.map((item, i) => (
-            <MenuButton key={item.page} {...item} onClick={() => setPage(item.page)} index={i + 1} />
-          ))}
-          <div className="grid grid-cols-2 gap-2.5">
-            {pair.map((item, i) => (
+          {rows.map((row, i) => {
+            const before = 1 + rows.slice(0, i).flat().length
+            const buttons = row.map((item, j) => (
               <MenuButton
                 key={item.page}
                 {...item}
                 onClick={() => setPage(item.page)}
-                index={i + 4}
-                compact
-                badge={item.page === 'modpack' && updateReady ? <span className="h-2 w-2 shrink-0 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]" title={t('home.updateAvailable')} /> : null}
+                index={before + j}
+                compact={row.length > 1}
+                badge={item.page === 'modpack' && updateReady ? packUpdate : null}
               />
-            ))}
-          </div>
+            ))
+            return row.length === 1 ? (
+              buttons[0]
+            ) : (
+              <div key={row[0].page} className="grid grid-cols-2 gap-2.5">
+                {buttons}
+              </div>
+            )
+          })}
         </nav>
       </main>
 

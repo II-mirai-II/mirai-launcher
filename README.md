@@ -23,6 +23,7 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | **Nick, skin e capa** | Galeria do [SkinMC](https://skinmc.net) dentro do launcher, já na tela de boas-vindas e depois em Personalizar, por temas (`src/shared/gallery.ts`) ou busca, arquivo próprio (arrastar o PNG) e as 12 últimas usadas, com prévia 3D. O servidor de sessão do launcher leva skin e capa a todos os jogadores. |
 | **Gráficos por PC** | Analisa a placa de vídeo, o processador, a RAM e o monitor (resolução e Hz) e escolhe um de 6 níveis. O que o jogador muda no jogo continua dele, inclusive outro shader. Veja [Gráficos](#gráficos). |
 | **Shaders** | Oito shaders para escolher, com fotos do mesmo lugar do mundo para comparar lado a lado, e o nível recomendado de cada um para o PC. Veja [Shaders](#shaders). |
+| **Horizontes** | O terreno a quilômetros de distância, com o mod Distant Horizons. É opcional: o launcher baixa o mod só para quem liga e sugere a configuração para o PC. Veja [Horizontes](#horizontes). |
 | **Medidor de FPS** | Uma linha pequena no canto da tela do jogo, com FPS, uso e temperatura do processador e da placa de vídeo. Cada item e o lugar dele são escolhidos no launcher. Veja [Medidor de FPS](#medidor-de-fps). |
 | **Teclas do pack** | Aplica o mapa de teclas do modpack sem apagar as teclas que o jogador mudou. Veja [Teclas](#teclas). |
 | **Memória automática** | RAM do jogo pela memória do PC: até 6 GB → 3 GB, 8 GB → 4 GB, 12 GB → 5 GB, 16 GB ou mais → 6 GB. Dá para escolher à mão em *Configurações*, dentro do que o PC aguenta. Se o jogo fechar por falta de memória, o launcher diz. As medições estão em `src/shared/memory.ts`. |
@@ -38,6 +39,7 @@ Para entrar no servidor do grupo, siga o [TUTORIAL-AMIGOS.md](TUTORIAL-AMIGOS.md
 | **Jogar** | Abrir o jogo e ver o console (saída do Minecraft e do launcher). |
 | **Personalizar** | Nick, skin e capa. |
 | **Shaders** | O nível de qualidade, os shaders com fotos para comparar e a análise deste PC. |
+| **Horizontes** | Ligar o horizonte distante, com a sugestão para este PC, e escolher até onde ver, a distância de renderização e a qualidade. |
 | **Sessão** | De onde vêm as skins: só neste PC, hospedando na LAN, ou entrando na sessão de outro launcher ou de um servidor dedicado. Também tem o assistente de servidor dedicado. |
 | **Modpack** | Instalar e atualizar um modpack do GitHub, ou publicar o seu. |
 | **Versões** | Instalar Java e criar instâncias avulsas de Minecraft + NeoForge. |
@@ -58,8 +60,16 @@ O nível manda na distância, nas entidades e nas outras opções do jogo, e no 
 | Muito baixo | POTATO |
 | Mínimo | desligado |
 
+**A meta de toda sugestão** (`nearGoal`, em `src/shared/shaders.ts`): entregar os quadros que o monitor mostra, no visual mais bonito que consegue isso, e vale para o nível, para cada shader e para o horizonte.
+
+- Das opções, da mais bonita à mais leve, fica a primeira que entrega os Hz do monitor. Se nenhuma entrega, fica a primeira que chega a até 10% do máximo que o PC dá: perder beleza por 3 ou 4 quadros não compensa.
+- Abaixo de 120 Hz, a meta tem 25% de folga (60 Hz → 75 FPS), porque sem G-Sync nem FreeSync um quadro atrasado aparece como engasgo.
+- Nada abaixo do piso é sugerido: 60 FPS em lugar cheio, ou 85 em monitor de 120 Hz ou mais.
+
+O que entra na conta:
+
 - **Placa de vídeo:** cada modelo tem uma nota numa tabela (GTX 1060 6 GB = 100), com as variantes de notebook. Placa fora da tabela (e fora de PC híbrido) é medida uma vez, ao abrir o launcher, por um teste WebGL de cerca de 5 s; o resultado fica guardado junto com o nome da placa, e a página *Shaders* tem o botão para medir de novo.
-- **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Monitor de 120 Hz ou mais ganha um pouco de folga para FPS alto.
+- **Monitor:** o custo do shader cresce com a resolução, então mais pixels pedem mais placa. Os Hz são a meta de FPS.
 - **Limite de FPS:** depende dos Hz do monitor e do G-Sync ou FreeSync. A regra fica em `src/shared/display.ts`, o que foi aplicado fica em `instância/.mirai-display.json`, e a linha do monitor na página *Shaders* mostra se ele está ligado.
   - **Abaixo de 120 Hz:** o dobro dos Hz (60 Hz → 120 FPS). Passar disso só gasta placa, e limitar nos próprios Hz aumentaria o atraso. Vale uma vez por cima do que o jogador tinha; depois, o que ele mudar fica.
   - **120 Hz ou mais, com G-Sync ou FreeSync ligado:** um pouco abaixo dos Hz (144 Hz → 140 FPS), fila de 1 quadro no Sodium e tela cheia quando a tecnologia só funciona assim. O launcher ajusta na hora, com o menu aberto, e mostra um aviso que só fecha no X.
@@ -76,7 +86,7 @@ A página **Shaders** do menu tem duas escolhas:
 1. **Nível de qualidade:** automático ou um dos seis.
 2. **Shader:** cada um tem fotos do mesmo lugar do mundo, de dia, no fim da tarde e à noite, em cada nível. A foto grande tem uma divisória que o jogador arrasta para comparar com outro shader ou com o jogo sem shader.
 
-**Duas recomendações:** a geral, no alto da página, é a combinação padrão do pack (Complementary no nível deste PC), com um botão que volta a ela. A de cada shader é o maior nível em que ele deve passar de 60 FPS neste PC, ou de 85 em monitor de 120 Hz ou mais (`fitShader`, em `src/shared/shaders.ts`): ela parte do tempo por quadro medido numa GTX 1660 (`gpuMs`, no catálogo do pack), corrigido pela nota da placa e pela resolução, e respeita os limites de VRAM e de processador da análise. Shader que não passa disso nem no nível mais leve aparece como pesado.
+**Duas recomendações:** a geral, no alto da página, é a combinação padrão do pack (Complementary no nível deste PC), com um botão que volta a ela. A de cada shader é o nível mais bonito que cumpre a meta acima neste PC (`fitShader`, em `src/shared/shaders.ts`). As duas partem do tempo por quadro medido numa GTX 1660 (`gpuMs`, no catálogo do pack), corrigido pela nota da placa, pela do processador e pela resolução, e respeitam os limites de VRAM e de processador da análise. Shader que não roda bem nem no nível mais leve aparece como pesado.
 
 **O catálogo** vem do modpack (`client.shaders`, gerado do `shaders.json` de lá), então um shader novo ou um ajuste de nível chega sem versão nova do launcher. Só as fotos moram aqui, em `src/renderer/assets/shaders/<id>_<nível>_<cena>.avif`; shader sem foto aparece com um aviso no lugar dela.
 
@@ -89,6 +99,51 @@ A página **Shaders** do menu tem duas escolhas:
 | `page` | O autor só libera o download no site dele, e não autoriza ninguém a republicar o arquivo. O launcher abre a página numa janela própria (`src/main/shader-page.ts`), mostra onde clicar, recebe o download, confere e instala. Quem clica, e passa pela verificação do site, é o jogador. Se o site mudar, sobram o *Já baixei* (procura na pasta Downloads) e o *Escolher .zip* | iterationT |
 
 O launcher não hospeda nenhum shader. O que ele baixou fica anotado em `instância/.mirai-shaders.json`. Trocar de shader vale na próxima vez que o jogo abrir; cada shader guarda os ajustes que o jogador fez nele. Se o arquivo de um shader escolhido sumir, o jogo abre com o recomendado.
+
+## Horizontes
+
+A página **Horizontes** liga e configura o [Distant Horizons](https://modrinth.com/mod/distanthorizons), que desenha o terreno a quilômetros com um modelo simplificado. Vem desligado, e quem não liga não baixa nada.
+
+**O par.** O horizonte e a distância de renderização do jogo usam a mesma placa e o mesmo processador, então o launcher escolhe os dois juntos. O que as medições mostraram, na GTX 1660 com o Complementary no Médio:
+
+- **a qualidade do horizonte é o que pesa:** 1,5 ms por quadro na Mínima, 3,6 na Baixa, 4,4 na Média e 6,7 na Alta, que também cobra mais do processador;
+- **a distância quase não pesa:** de 2 para 4 km, no máximo 1,2 ms;
+- **a distância de renderização em 8 ou 10 dá o mesmo FPS;** em 12, o jogo engasga mais em movimento. Por isso ela fica em até 10. A exceção é o par mais bonito, que só cabe em PC forte.
+
+**A sugestão** (`fitHorizon`, em `src/shared/horizon.ts`) segue a mesma meta dos gráficos, contando a placa e o processador. Ela testa os pares do pack (`steps`), do mais bonito ao mais leve:
+
+1. baixa a qualidade do horizonte, de Alta a Baixa;
+2. encurta para 2 km;
+3. se nenhum par ficar acima do piso, baixa um nível dos gráficos, só se o nível estiver no automático;
+4. se nem assim couber, sugere deixar desligado e diz o que falta (placa, processador, memória de vídeo ou memória do PC).
+
+**A neblina.** Cada shader esconde o que está longe com uma neblina feita para poucos chunks. Com o horizonte ligado, o launcher troca só essas opções do shader pelas do pack (`fog`), para o terreno distante aparecer sem o clima sumir. Ao desligar, elas voltam.
+
+O que o jogador escolhe à mão vale do jeito dele, com o FPS esperado em cada opção. A página Shaders mostra os números já com o horizonte ligado.
+
+**De onde vêm os dados.** Do modpack (`client.horizon`, gerado do `horizontes.json` de lá): o endereço do mod, as chaves da configuração, os pares e os custos medidos. Versão nova do mod não pede launcher novo. Aqui só moram as fotos, em `src/renderer/assets/horizons/`.
+
+**No jogo** (`src/main/horizon.ts`, ao clicar em Jogar):
+
+- o jar entra em `mods/` com o SHA-1 conferido e sai quando o jogador desliga; o que o launcher pôs fica anotado em `instância/.mirai-horizon.json`. Outra versão posta à mão é trocada pela do pack, porque precisa ser a do servidor;
+- a configuração vai para `config/DistantHorizons.toml`, mexendo só nas chaves do launcher. O que o jogador mudar dentro do jogo continua dele, como nos gráficos;
+- se o par pedir uma distância de renderização menor, ela baixa enquanto o horizonte está ligado e volta ao valor de antes quando ele é desligado;
+- se o download falhar, o jogo abre sem o horizonte.
+
+O terreno que o servidor envia fica guardado no PC, e a página tem um botão para apagar.
+
+## Fluidez: upscaler e resposta rápida
+
+Os dois são do mod do grupo (parte Fluidez do Survival Plus) e servem em NVIDIA, AMD e Intel. O launcher decide e grava `config/survivalplus-fluidez.json`; o mod relê o arquivo sozinho, então a mudança vale com o jogo aberto.
+
+- **Upscaler:** o mundo é desenhado a 77% ou 67% do tamanho da tela e ampliado com o FSR 1 da AMD, antes do inventário e do chat, que continuam nítidos.
+- **Resposta rápida:** o jogo lê o mouse o mais tarde que dá, em vez de deixar quadros prontos na fila da placa. Vem ligada em todo PC, porque só age quando a placa é o limite.
+
+**O tamanho da imagem faz parte da sugestão** (`src/shared/fluidity.ts`), junto com o nível do shader, a distância de renderização e o horizonte. Cada tamanho menor custa uma parte de nível em beleza (`loss`, no `fluidez.json` do pack): com 0,5, um nível com a imagem a 77% ainda vence o nível de baixo com ela inteira. Em telas acima de 1080p o desconto é menor, porque sobra mais pixel. Os pares do horizonte têm o mesmo desconto (`loss`, no `horizontes.json`), e assim tudo concorre na mesma régua. A conta do FPS diminui só a parte do tempo que depende dos pixels, medida em cada shader. Por isso, num PC em que o processador é o limite, a imagem fica inteira.
+
+A página Shaders mostra a sugestão, o FPS de cada tamanho e a chave da resposta rápida. Um shader escolhido dentro do jogo não passou pela conta: a imagem dele fica inteira, a não ser que o jogador peça outra. Pack sem o bloco `client.fluidity` segue com a imagem inteira.
+
+**A janela de carregamento do NeoForge sai em placa NVIDIA** (`earlyWindowControl`, no `config/fml.toml`; `withLoadingWindow`, em `src/shared/fluidity.ts`). Com ela, só a primeira imagem grande do jogo sai rápida na placa: ligou o upscaler, apertou F11 ou mudou a janela, e o mundo fica uns 20% mais lento (medido na GTX 1660). O mod do grupo abre a janela do jogo do mesmo jeito que ela abria. Como nada aparece enquanto o jogo carrega, o launcher continua na tela com "Abrindo o jogo..." e só vai para a bandeja quando a janela do jogo existe (`opening`, no `game:state`, lido do log). Em AMD e Intel não há medição, e tudo fica como era.
 
 ## Medidor de FPS
 

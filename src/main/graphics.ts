@@ -19,6 +19,7 @@ import {
   readOption,
   reasonText,
   resourcePackFormat,
+  sameValue,
   setOption,
   setProperties,
   shaderProfileOptions,
@@ -30,13 +31,18 @@ import {
   type GraphicsPreset,
   type GraphicsRecord,
   type HardwareInfo,
+  type HardwareVerdict,
   type IrisState,
+  type PcPower,
   type PresetPolicy
 } from '@shared/graphics'
-import { DEFAULT_SHADER, fitShader } from '@shared/shaders'
-import type { GraphicsStatus, PackShader, PackState, ShaderInfo } from '@shared/types'
+import { DEFAULT_FLUIDITY, upscaleSteps, type FluidityConfig, type UpscaleStep } from '@shared/fluidity'
+import { exactHorizonFps, fitHorizon, HORIZON_DISTANCES, HORIZON_QUALITIES, horizonFps, RENDER_DISTANCES, shaderInUse, withFog, type HorizonConfig, type HorizonContext, type HorizonFit, type HorizonPair, type HorizonShader, type HorizonView } from '@shared/horizon'
+import { DEFAULT_SHADER, fitShader, recommendedLevel, scaleFor, SHADER_LEVELS, type ShaderFit, type ShaderFps } from '@shared/shaders'
+import type { GraphicsStatus, HorizonOption, HorizonStatus, PackHorizon, PackShader, PackState, ShaderInfo } from '@shared/types'
 import { readJsonFile, writeJsonAtomic } from './config'
 import { detectHardware, preferDedicatedGpu } from './hardware'
+import { horizonFiles } from './horizon'
 import { t } from './i18n'
 import { readShaderProperties, shaderCatalog, shaderFile } from './shaders'
 import { readZipEntry } from './unzip'
@@ -53,6 +59,7 @@ import { readVrr } from './vrr'
 const RECORD_FILE = '.mirai-graphics.json'
 const IRIS_FILE = 'config/iris.properties'
 const SODIUM_FILE = 'config/sodium-options.json'
+const RENDER_DISTANCE = 'options:renderDistance'
 /** Lista inicial do options.txt quando o jogo ainda não gravou a dele (os packs obrigatórios o jogo põe sozinho). */
 const BASE_RESOURCE_PACKS = ['vanilla', 'mod_resources']
 
@@ -141,29 +148,120 @@ export interface ApplyArgs {
   javaExe?: string
   /** Medição salva de uma placa fora da tabela. */
   benchmark?: HardwareInfo['benchmark']
+  /** Horizonte ligado, com o mod pronto: a distância de renderização sai do par (src/shared/horizon.ts). */
+  horizon?: HorizonConfig | null
+  /** Upscaler e resposta rápida: o tamanho da imagem entra na mesma sugestão (src/shared/fluidity.ts). */
+  fluidity?: FluidityConfig
   log: (line: string) => void
 }
 
+/** Horizonte ligado: o mod do pack, a escolha do jogador e o que o pack usa em cada nível. */
+export interface HorizonInput {
+  state: PackState
+  mod: PackHorizon
+  config: HorizonConfig
+  /** O jogador desligou o shader dentro do jogo. */
+  shaderOff?: boolean
+}
+
+/** A conta de FPS com a distância de renderização que o pack usa em cada nível, a mesma da página Horizontes. */
+function packFps(state: PackState | null): ShaderFps | undefined {
+  const mod = state?.client?.horizon
+  return state && mod ? (shader, level, pc, scale) => exactHorizonFps(mod, pc, { shader, level, scale, fluidity: state.client?.fluidity }, packDistance(state, pc, 'auto', level), null) : undefined
+}
+
+/** Tamanhos de imagem que a sugestão pode usar. Sem os custos do pack não há conta: só a imagem inteira. */
+const stepsFor = (state: PackState | null, config: FluidityConfig = DEFAULT_FLUIDITY): UpscaleStep[] => upscaleSteps(state?.client?.horizon ? state.client.fluidity : null, config)
+
+/** Tamanho da imagem num nível já decidido, sem o horizonte. */
+function scaleAt(state: PackState | null, pc: PcPower, choice: GraphicsChoice, on: HorizonShader, steps: UpscaleStep[]): number {
+  const mod = state?.client?.horizon
+  if (!state || !mod) return steps[0].scale
+  const distance = packDistance(state, pc, choice, on.level)
+  return scaleFor(steps, (scale) => exactHorizonFps(mod, pc, { ...on, scale, fluidity: state.client?.fluidity }, distance, null), pc)
+}
+
+/** A análise do PC, com o nível recomendado saindo das medições do pack (sem elas, da tabela de notas). */
+const analyse = (hw: HardwareInfo, state: PackState | null, steps: UpscaleStep[]): HardwareVerdict =>
+  classifyHardware(hw, recommendedLevel(shaderInUse(shaderCatalog(state), DEFAULT_SHADER), packFps(state), steps))
+
 /**
  * Nível a usar: o escolhido no launcher ou o da análise (shader) e o de detalhe (distância, entidades). Com outro
- * shader que não o recomendado, o automático é o nível que a análise dá para ele.
+ * shader que não o recomendado, o automático é o nível que a análise dá para ele. Com o horizonte ligado, também o par.
+ * `scale` = o tamanho da imagem (upscaler), que sai da mesma conta.
  */
 export function choosePresets(
   choice: GraphicsChoice,
   hw: HardwareInfo,
-  shader: PackShader | null = null
-): { preset: GraphicsPreset; detail: GraphicsPreset; verdict: ReturnType<typeof classifyHardware> } {
-  const verdict = classifyHardware(hw)
-  if (choice !== 'auto') return { preset: choice, detail: choice, verdict }
-  if (!shader) return { preset: verdict.preset, detail: verdict.detailPreset, verdict }
-  const { level } = fitShader(shader, verdict)
-  return { preset: level, detail: minPreset(level, verdict.cpuPreset), verdict }
+  state: PackState | null,
+  shader: PackShader | null = null,
+  horizon: HorizonInput | null = null,
+  { fluidity, shaderOff = false }: { fluidity?: FluidityConfig; shaderOff?: boolean } = {}
+): { preset: GraphicsPreset; detail: GraphicsPreset; verdict: HardwareVerdict; horizon: HorizonFit | null; scale: number } {
+  const steps = stepsFor(state, fluidity)
+  const verdict = analyse(hw, state, steps)
+  const alone = choice !== 'auto' ? choice : shader ? fitShader(shader, verdict, packFps(state), steps).level : verdict.preset
+  const fit = horizon && fitHorizon(horizon.mod, verdict, horizonContext(horizon, verdict, choice, shader, alone, hw.ramMb, steps), horizon.config.auto ? undefined : horizon.config)
+  const preset = fit?.level ?? alone
+  const inUse = shaderOff ? null : (shader ?? shaderInUse(shaderCatalog(state), DEFAULT_SHADER))
+  return {
+    preset,
+    detail: choice === 'auto' ? minPreset(preset, verdict.cpuPreset) : preset,
+    verdict,
+    horizon: fit,
+    scale: fit?.scale ?? scaleAt(state, verdict, choice, { shader: inUse, level: preset }, steps)
+  }
 }
 
-export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
+/** Distância de renderização que o pack usa num nível, neste PC. */
+function packDistance(state: PackState, pc: PcPower, choice: GraphicsChoice, level: GraphicsPreset): number {
+  const detail = choice === 'auto' ? minPreset(level, pc.cpuPreset) : level
+  return Number(policyFor(state, detail)?.options.renderDistance) || 12
+}
+
+/** O que a conta do horizonte precisa saber do shader e do nível em uso. `shader` null = o recomendado. */
+export function horizonContext(
+  { state, shaderOff }: Pick<HorizonInput, 'state' | 'shaderOff'>,
+  verdict: HardwareVerdict,
+  choice: GraphicsChoice,
+  shader: PackShader | null,
+  level: GraphicsPreset,
+  ramMb: number,
+  steps: UpscaleStep[]
+): HorizonContext {
+  return {
+    shader: shaderOff ? null : (shader ?? shaderInUse(shaderCatalog(state), DEFAULT_SHADER)),
+    level,
+    fixedLevel: choice !== 'auto',
+    renderDistance: (l) => packDistance(state, verdict, choice, l),
+    ramMb,
+    fluidity: state.client?.fluidity ?? null,
+    steps
+  }
+}
+
+/** O jogador desligou o shader dentro do jogo, e a próxima abertura vai deixar assim. */
+function shaderTurnedOff(record: GraphicsRecord | null, iris: IrisState | null, choice: GraphicsChoice): boolean {
+  return record !== null && iris !== null && !record.force && !record.reshade && record.choice === choice && record.enabled && !iris.enabled
+}
+
+interface Applied {
+  /** O par do horizonte (null = desligado). */
+  horizon: HorizonFit | null
+  /** O shader que ficou em uso (null = nenhum). */
+  shader: string | null
+  /** Tamanho da imagem para o upscaler, em %. */
+  scale: number
+  /** O jogo roda numa placa NVIDIA. */
+  nvidia: boolean
+}
+
+/** Aplica os gráficos e devolve o que os mods precisam saber: o do horizonte e a parte Fluidez do mod do grupo. */
+export async function applyClientDefaults(args: ApplyArgs): Promise<Applied> {
   const { instanceDir, state, choice, log } = args
   const client = state.client
-  if (!client) return
+  let result: Applied = { horizon: null, shader: null, scale: 100, nvidia: false }
+  if (!client) return result
   const file = await readRecordFile(instanceDir)
   let record = file.shaders
   let offered = file.offeredPacks
@@ -214,9 +312,15 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         shader = null
       }
       const shaderId = shader?.id ?? DEFAULT_SHADER
-      const { preset, detail, verdict } = choosePresets(choice, hw, shader)
+      const irisPath = join(instanceDir, IRIS_FILE)
+      const irisText = await readText(irisPath)
+      const iris = irisState(irisText)
+      const shaderOff = shaderTurnedOff(record, iris, choice)
+      const horizonOn = args.horizon && client.horizon ? { state, mod: client.horizon, config: args.horizon, shaderOff } : null
+      const { preset, detail, verdict, horizon, scale } = choosePresets(choice, hw, state, shader, horizonOn, { fluidity: args.fluidity, shaderOff })
       const packPolicy = policyFor(state, preset)
-      const policy = packPolicy && shader && chosenFile ? withShader(packPolicy, preset, shader, chosenFile) : packPolicy
+      const levelPolicy = packPolicy && shader && chosenFile ? withShader(packPolicy, preset, shader, chosenFile) : packPolicy
+      const policy = levelPolicy && horizon && client.horizon ? withFog(levelPolicy, client.horizon, shaderId) : levelPolicy
       const detailPolicy = policyFor(state, detail) ?? policy
       log(
         `${t(choice === 'auto' ? 'log.graphicsDetected' : 'log.graphicsChosen', { preset: t(PRESET_KEY[preset]) })} ` +
@@ -226,9 +330,6 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
         const force = Boolean(record?.force) || (record !== null && record.choice !== choice)
 
         // ---- shader
-        const irisPath = join(instanceDir, IRIS_FILE)
-        const irisText = await readText(irisPath)
-        const iris = irisState(irisText)
         const shaderDir = join(instanceDir, 'shaderpacks')
         const available = await listShaderPacks(shaderDir)
         const txtPack = record && appliedByLauncher(record) ? record.shaderPack : policy.shader
@@ -307,8 +408,13 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
 
         // ---- opções de vídeo (options.txt e Sodium)
         const target = targetVideo(policy, detailPolicy)
+        if (horizon) target[RENDER_DISTANCE] = String(horizon.renderDistance)
         const key = videoKey(preset, detail, policy, target)
-        if (Object.keys(target).length && (force || !record?.videoKey || record.videoKey !== key)) {
+        /** A distância escolhida na página Horizontes passa por cima da que o jogador tinha no jogo... */
+        const picked = horizon !== null && Boolean(record?.redistance)
+        /** ...e a dele volta quando o horizonte é desligado. */
+        const giveBack = horizon === null && record?.ownDistance !== undefined
+        if (Object.keys(target).length && (force || picked || giveBack || !record?.videoKey || record.videoKey !== key)) {
           const sodiumPath = join(instanceDir, SODIUM_FILE)
           const sodiumText = await readText(sodiumPath)
           let sodium: Record<string, unknown> | null = null
@@ -322,7 +428,16 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
             if (k.startsWith('options:')) current[k] = readOption(options, k.slice(8))
             else current[k] = sodium ? readJsonPath(sodium, k.slice(7)) : null
           }
+          const lastDistance = record?.video?.[RENDER_DISTANCE] ?? client.videoBaseline?.[RENDER_DISTANCE]
+          const inGame = current[RENDER_DISTANCE] ?? null
+          const changedInGame = inGame !== null && lastDistance !== undefined && !sameValue(inGame, lastDistance)
+          let ownDistance = horizon ? record?.ownDistance : undefined
+          if (picked) {
+            if (changedInGame) ownDistance ??= inGame
+            current[RENDER_DISTANCE] = null
+          }
           const vplan = planVideo(current, target, record?.video ?? null, client.videoBaseline ?? {}, force)
+          if (giveBack && !changedInGame && !force) vplan.set[RENDER_DISTANCE] = record!.ownDistance!
           const applied: Record<string, string> = { ...target }
           const changed: string[] = []
           for (const [k, v] of Object.entries(vplan.set)) {
@@ -344,13 +459,21 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
             ...(record ?? baseRecord(choice, preset, iris)),
             video: applied,
             videoKey: sodiumPending ? undefined : key,
-            force: undefined
+            force: undefined,
+            redistance: undefined,
+            ownDistance
           }
           recordChanged = true
           if (changed.length) log(t('log.videoApplied', { list: changed.join(', ') }))
           if (vplan.kept.length) log(t('log.videoKept', { list: vplan.kept.map((k) => k.replace(/^\w+:/, '')).join(', ') }))
         }
       }
+      const now = irisState(await readText(irisPath))
+      const inUse = now?.enabled && now.shaderPack ? ((await catalogIdOf(now.shaderPack, instanceDir, shaderCatalog(state))) ?? 'outro') : null
+      // Um shader escolhido dentro do jogo não passou pela conta: a imagem dele fica inteira, a não ser que o jogador peça.
+      const unknown = inUse !== null && inUse !== shaderId && (args.fluidity ?? DEFAULT_FLUIDITY).upscale === 'auto'
+      result = { horizon, shader: inUse, scale: unknown ? 100 : scale, nvidia: verdict.gpu?.gpu.vendor === 'nvidia' }
+      if (client.fluidity && result.scale < 100) log(t('log.upscale', { scale: result.scale }))
       if (args.javaExe && (await preferDedicatedGpu(args.javaExe, verdict)) === 'set') {
         log(t('log.hybridGpu'))
       }
@@ -361,6 +484,7 @@ export async function applyClientDefaults(args: ApplyArgs): Promise<void> {
 
   if (optionsChanged) await writeFile(optionsPath, options, 'utf8')
   if (recordChanged) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { offeredPacks: offered, shaders: record } satisfies RecordFile)
+  return result
 }
 
 /** Shaders que o Iris lista: zips e pastas com "shaders/" dentro. */
@@ -399,6 +523,12 @@ export async function requestShaderChange(instanceDir: string): Promise<void> {
   if (file.shaders) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { ...file, shaders: { ...file.shaders, reshade: true } } satisfies RecordFile)
 }
 
+/** A página Horizontes ligou, mudou ou desligou o par: a distância dele entra na próxima abertura (veja redistance). */
+export async function requestRenderDistance(instanceDir: string, on: boolean): Promise<void> {
+  const file = await readRecordFile(instanceDir)
+  if (file.shaders) await writeJsonAtomic(join(instanceDir, RECORD_FILE), { ...file, shaders: { ...file.shaders, redistance: on || undefined } } satisfies RecordFile)
+}
+
 /** Botão "Restaurar recomendado": a próxima abertura aplica o preset de novo, mesmo com ajustes do jogador. */
 export async function requestGraphicsRestore(instanceDir: string): Promise<void> {
   const file = await readRecordFile(instanceDir)
@@ -414,25 +544,76 @@ async function catalogIdOf(file: string, instanceDir: string, catalog: PackShade
   return null
 }
 
+/**
+ * Nível e FPS de um shader com a distância de renderização de verdade de cada nível e, se estiver ligado, o horizonte:
+ * os mesmos números da página Horizontes. Pack sem o horizonte não traz esses custos e fica com a conta simples.
+ */
+function shaderFit(shader: PackShader, verdict: HardwareVerdict, choice: GraphicsChoice, state: PackState | null, horizon: HorizonConfig | null, ramMb: number, steps: UpscaleStep[]): ShaderFit {
+  const fit = fitShader(shader, verdict, packFps(state), steps)
+  const mod = state?.client?.horizon
+  if (!state || !mod) return fit
+  const own = horizon?.auto === false ? horizon : undefined
+  const pairAt = (level: GraphicsPreset, fixed: boolean): HorizonFit | null =>
+    horizon && fitHorizon(mod, verdict, { ...horizonContext({ state }, verdict, choice, shader, level, ramMb, steps), fixedLevel: fixed }, own)
+  const [fps, scales]: [ShaderFit['fps'], ShaderFit['scale']] = [{}, {}]
+  for (const level of SHADER_LEVELS) {
+    const pair = pairAt(level, true)
+    const scale = pair?.scale ?? scaleAt(state, verdict, choice, { shader, level }, steps)
+    const value = horizonFps(mod, verdict, { shader, level, scale, fluidity: state.client?.fluidity }, pair?.renderDistance ?? packDistance(state, verdict, choice, level), pair)
+    if (value === null) continue
+    fps[level] = value
+    scales[level] = scale
+  }
+  return { ...fit, level: pairAt(fit.level, false)?.level ?? fit.level, fps, scale: scales }
+}
+
+/** Upscaler e resposta rápida na página Shaders: o que vale agora, a sugestão e o FPS de cada tamanho de imagem. */
+function fluidityStatus(
+  choice: GraphicsChoice,
+  hw: HardwareInfo,
+  state: PackState,
+  shader: PackShader | null,
+  horizon: HorizonInput | null,
+  shaderOff: boolean,
+  config: FluidityConfig
+): GraphicsStatus['fluidity'] {
+  const pack = state.client?.fluidity
+  const mod = state.client?.horizon
+  if (!pack || !mod) return null
+  const inUse = shaderOff ? null : (shader ?? shaderInUse(shaderCatalog(state), DEFAULT_SHADER))
+  const at = (upscale: FluidityConfig['upscale']): { scale: number; level: GraphicsPreset; fps: number | null } => {
+    const { preset: level, verdict, horizon: pair, scale } = choosePresets(choice, hw, state, shader, horizon, { fluidity: { ...config, upscale }, shaderOff })
+    return { scale, level, fps: horizonFps(mod, verdict, { shader: inUse, level, scale, fluidity: pack }, pair?.renderDistance ?? packDistance(state, verdict, choice, level), pair) }
+  }
+  return { config, scale: at(config.upscale).scale, suggested: at('auto').scale, options: [100, ...pack.steps.map((s) => s.scale)].map(at) }
+}
+
 export async function graphicsStatus(
   choice: GraphicsChoice,
   instanceDir: string | null,
   state: PackState | null,
   benchmark?: HardwareInfo['benchmark'],
-  shader: string = DEFAULT_SHADER
+  shader: string = DEFAULT_SHADER,
+  horizonConfig: HorizonConfig | null = null,
+  fluidity: FluidityConfig = DEFAULT_FLUIDITY
 ): Promise<GraphicsStatus> {
   const hw = await detectHardware(benchmark)
   const vrr = await readVrr(hw.display ?? null, 10 * 60 * 1000)
-  const { verdict } = choosePresets('auto', hw)
+  const steps = stepsFor(state, fluidity)
+  const verdict = analyse(hw, state, steps)
+  const horizon = horizonConfig?.enabled ? horizonConfig : null
   const hasGraphics = Boolean(state?.client?.presets || state?.client?.graphics)
   const record = instanceDir && hasGraphics ? await readGraphicsRecord(instanceDir) : null
   // O shader em uso é o do iris.properties: o jogador pode ter escolhido outro no jogo.
   const iris = record && instanceDir ? irisState(await readText(join(instanceDir, IRIS_FILE))) : null
   const presets: GraphicsStatus['presets'] = {}
+  const input = horizon && state?.client?.horizon ? { state, mod: state.client.horizon, config: horizon, shaderOff: shaderTurnedOff(record, iris, choice) } : null
   if (hasGraphics) {
     for (const p of GRAPHICS_PRESETS) {
       const pol = policyFor(state, p)
-      if (pol) presets[p] = { shader: shaderDisplayName(pol.shader), profile: pol.profile, enabled: pol.enabled, renderDistance: pol.options.renderDistance ?? null }
+      if (!pol) continue
+      const pair = input && choosePresets(p, hw, state, chosenShader(state, shader), { ...input, shaderOff: false }, { fluidity }).horizon
+      presets[p] = { shader: shaderDisplayName(pol.shader), profile: pol.profile, enabled: pol.enabled, renderDistance: pair ? String(pair.renderDistance) : (pol.options.renderDistance ?? null) }
     }
   }
   const catalog = shaderCatalog(state)
@@ -446,7 +627,7 @@ export async function graphicsStatus(
       source: s.source.type,
       size: s.source.type === 'download' ? s.source.size : 0,
       installed: instanceDir !== null && (await shaderFile(instanceDir, s)) !== null,
-      fit: fitShader(s, verdict)
+      fit: shaderFit(s, verdict, choice, state, horizon, hw.ramMb, steps)
     }))
   )
   const selected = chosenShader(state, shader)?.id ?? DEFAULT_SHADER
@@ -475,6 +656,7 @@ export async function graphicsStatus(
     presets,
     shaders,
     shader: selected,
+    fluidity: state ? fluidityStatus(choice, hw, state, chosenShader(state, shader), input, shaderTurnedOff(record, iris, choice), fluidity) : null,
     applied:
       record && (record.policyKey || record.customized)
         ? {
@@ -489,5 +671,63 @@ export async function graphicsStatus(
             at: record.appliedAt
           }
         : null
+  }
+}
+
+/** Tudo o que a página Horizontes mostra: a sugestão, o que vale agora e o FPS de cada opção. */
+export async function horizonStatus(
+  choice: GraphicsChoice,
+  instanceDir: string | null,
+  state: PackState | null,
+  config: HorizonConfig,
+  shaderId: string,
+  benchmark?: HardwareInfo['benchmark'],
+  fluidity: FluidityConfig = DEFAULT_FLUIDITY
+): Promise<HorizonStatus> {
+  const mod = state?.client?.horizon
+  const files = await horizonFiles(instanceDir, mod)
+  if (!state || !mod) {
+    const none = { best: null, now: null, fps: { off: null, best: null, now: null }, off: { level: 'medio', renderDistance: 12, scale: 100 }, shader: null, fog: false, inGame: null } as const
+    return { mod: null, config, ...none, options: { distance: [], renderDistance: [], quality: [] }, ...files }
+  }
+  const hw = await detectHardware(benchmark)
+  const record = instanceDir ? await readGraphicsRecord(instanceDir) : null
+  const iris = instanceDir ? irisState(await readText(join(instanceDir, IRIS_FILE))) : null
+  const shader = chosenShader(state, shaderId)
+  const shaderOff = shaderTurnedOff(record, iris, choice)
+  const { preset: level, verdict, scale } = choosePresets(choice, hw, state, shader, null, { fluidity, shaderOff })
+  const ctx = horizonContext({ state, shaderOff }, verdict, choice, shader, level, hw.ramMb, stepsFor(state, fluidity))
+  const fpsAt = (view: { level: GraphicsPreset; scale: number; renderDistance: number }, horizon: HorizonView | null): number | null =>
+    horizonFps(mod, verdict, { shader: ctx.shader, level: view.level, scale: view.scale, fluidity: ctx.fluidity }, view.renderDistance, horizon)
+  const fpsOf = (fit: HorizonFit): number | null => fpsAt(fit, fit)
+  const off = { level, renderDistance: ctx.renderDistance(level), scale }
+
+  const best = fitHorizon(mod, verdict, ctx)
+  const now = config.auto ? best : fitHorizon(mod, verdict, ctx, config)
+  const option = <T,>(value: T, change: Partial<HorizonPair>): HorizonOption<T> => {
+    const fit = fitHorizon(mod, verdict, ctx, { ...now, ...change })
+    return { value, fps: fpsOf(fit), limits: fit.limits }
+  }
+  const options = instanceDir ? await readText(join(instanceDir, 'options.txt')) : null
+  const inGame = Number(readOption(options ?? '', 'renderDistance'))
+  // Só conta como mudada no jogo depois que o launcher aplicou o par.
+  const applied = Number(record?.video?.[RENDER_DISTANCE])
+  const changed = config.enabled && !record?.redistance && applied === now.renderDistance && inGame > 0 && inGame !== applied
+  return {
+    mod: { name: mod.name, version: mod.version, author: mod.author, page: mod.page, size: mod.size, mapKm: mod.mapKm },
+    config,
+    best,
+    now,
+    fps: { off: fpsAt(off, null), best: fpsOf(best), now: fpsOf(now) },
+    off,
+    shader: level === 'minimo' ? null : (ctx.shader?.name ?? null),
+    fog: level !== 'minimo' && ctx.shader !== null && ctx.shader.id in mod.fog,
+    options: {
+      distance: HORIZON_DISTANCES.map((distance) => option(distance, { distance })),
+      renderDistance: RENDER_DISTANCES.map((renderDistance) => option(renderDistance, { renderDistance })),
+      quality: HORIZON_QUALITIES.map((quality) => option(quality, { quality }))
+    },
+    inGame: changed ? inGame : null,
+    ...files
   }
 }

@@ -19,7 +19,7 @@ import type {
 import { tNow } from './i18n'
 import { sfx } from './sound'
 
-export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'shaders' | 'session' | 'settings' | 'credits'
+export type Page = 'home' | 'play' | 'versions' | 'modpack' | 'customize' | 'shaders' | 'horizons' | 'session' | 'settings' | 'credits'
 /** Subabas das Configurações. */
 export type SettingsSection = 'memory' | 'hud' | 'playing' | 'interface' | 'advanced'
 

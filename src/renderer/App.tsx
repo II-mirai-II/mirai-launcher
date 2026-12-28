@@ -5,6 +5,7 @@ import { PackUpdateScreen, StartupScreen, UpdateBar, UpdateScreen } from './comp
 import { Credits } from './pages/Credits'
 import { Customize } from './pages/Customize'
 import { Home } from './pages/Home'
+import { Horizons } from './pages/Horizons'
 import { Modpack } from './pages/Modpack'
 import { Play } from './pages/Play'
 import { Session } from './pages/Session'
@@ -24,6 +25,7 @@ const PAGES: Record<Exclude<Page, 'home'>, () => ReactNode> = {
   modpack: () => <Modpack />,
   customize: () => <Customize />,
   shaders: () => <Shaders />,
+  horizons: () => <Horizons />,
   session: () => <Session />,
   settings: () => <Settings />,
   credits: () => <Credits />

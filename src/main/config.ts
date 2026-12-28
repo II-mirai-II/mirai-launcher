@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { DEFAULT_FLUIDITY, normalizeFluidity } from '@shared/fluidity'
 import { isGraphicsChoice, normalizeGraphicsChoice } from '@shared/graphics'
+import { DEFAULT_HORIZON, normalizeHorizon } from '@shared/horizon'
 import { DEFAULT_HUD, normalizeHud } from '@shared/hud'
 import { DEFAULT_LANGUAGE, isLanguage, setActiveLanguage, type Language } from '@shared/i18n'
 import { isValidNickname } from '@shared/nickname'
@@ -41,6 +43,8 @@ function defaultConfig(): AppConfig {
     graphicsTier: 'auto',
     shader: DEFAULT_SHADER,
     hud: DEFAULT_HUD,
+    fluidity: DEFAULT_FLUIDITY,
+    horizon: DEFAULT_HORIZON,
     displayNoticesSeen: [],
     language: DEFAULT_LANGUAGE
   }
@@ -110,6 +114,8 @@ export async function loadConfig(): Promise<AppConfig> {
   cached.graphicsTier = normalizeGraphicsChoice(cached.graphicsTier)
   if (!isShaderId(cached.shader)) cached.shader = DEFAULT_SHADER
   cached.hud = normalizeHud(cached.hud)
+  cached.fluidity = normalizeFluidity(cached.fluidity)
+  cached.horizon = normalizeHorizon(cached.horizon)
   setActiveLanguage(cached.language)
   if (!stored) await writeJsonAtomic(paths.config(), cached)
   return cached
@@ -156,6 +162,8 @@ export async function updateConfig(patch: ConfigPatch): Promise<AppConfig> {
   if (isGraphicsChoice(patch.graphicsTier)) next.graphicsTier = patch.graphicsTier
   if (isShaderId(patch.shader)) next.shader = patch.shader
   if (patch.hud !== undefined) next.hud = normalizeHud(patch.hud, current.hud)
+  if (patch.fluidity !== undefined) next.fluidity = normalizeFluidity(patch.fluidity, current.fluidity)
+  if (patch.horizon !== undefined) next.horizon = normalizeHorizon(patch.horizon, current.horizon)
   if (patch.gpuBenchmark === null) next.gpuBenchmark = null
   else if (
     patch.gpuBenchmark &&

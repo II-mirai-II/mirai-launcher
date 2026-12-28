@@ -54,6 +54,14 @@ const PATHS = {
       <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
     </>
   ),
+  // Sol no horizonte, com as montanhas de longe.
+  horizon: (
+    <>
+      <path d="M8.2 12.4a4 4 0 0 1 7.6 0M12 4.6v1.5M5.6 7.2l1.1 1.1M18.4 7.2l-1.1 1.1" />
+      <path d="M2.5 16.8l4-4.4 3.2 3.4 2.6-2.4 3 3 2.4-2.2 3.8 2.6" />
+      <path d="M2.5 20.2h19" />
+    </>
+  ),
   shaders: (
     <>
       <circle cx="12" cy="9.5" r="3.6" />

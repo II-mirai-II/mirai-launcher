@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_HORIZON } from '../src/shared/horizon'
 import { DEFAULT_HUD } from '../src/shared/hud'
+import { DEFAULT_FLUIDITY } from '../src/shared/fluidity'
 import { applyPreset, isPresetModpack, type Preset } from '../src/shared/preset'
 import type { AppConfig } from '../src/shared/types'
 
@@ -31,6 +33,8 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     graphicsTier: 'auto',
     shader: 'complementary',
     hud: DEFAULT_HUD,
+    fluidity: DEFAULT_FLUIDITY,
+    horizon: DEFAULT_HORIZON,
     displayNoticesSeen: [],
     ...overrides
   }

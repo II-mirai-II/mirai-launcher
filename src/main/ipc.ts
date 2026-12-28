@@ -2,9 +2,10 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
+import { normalizeHorizon } from '@shared/horizon'
 import type { InvokeChannel, InvokeReq, InvokeRes, IpcResult } from '@shared/ipc'
 import { autoMemoryMb, maxMemoryMb } from '@shared/memory'
-import type { AppInfo, GraphicsStatus, PackState } from '@shared/types'
+import type { AppInfo, GraphicsStatus, HorizonStatus, PackState } from '@shared/types'
 import { DEFAULT_JAVA_MAJOR, getConfig, loadConfig, updateConfig } from './config'
 import { createDedicatedServer } from './dedicated'
 import { errorMessage, runTask } from './events'
@@ -12,7 +13,9 @@ import { createInstance, deleteInstance, findInstance, getInstance, listInstance
 import { installJava, listJavaRuntimes } from './java'
 import { gameState, isGameBusy, isGameRunning, launchGame, stopGame } from './launch'
 import { checkDisplay, dismissDisplayNotice, requestDisplayRestore } from './display'
-import { graphicsStatus, requestGraphicsRestore, requestShaderChange } from './graphics'
+import { graphicsStatus, horizonStatus, requestGraphicsRestore, requestRenderDistance, requestShaderChange } from './graphics'
+import { clearHorizonMap, ensureHorizon, removeHorizon, requestHorizonRewrite } from './horizon'
+import { applyFluidity } from './fluidity'
 import { applyHud } from './hud'
 import { checkPack, generatePack, readLocalManifest, readPackState, setGithubToken, syncPack } from './modpack'
 import { dataRoot, paths } from './paths'
@@ -35,8 +38,13 @@ async function activePack(): Promise<{ dir: string | null; state: PackState | nu
 }
 
 const statusOf = (dir: string | null, state: PackState | null): Promise<GraphicsStatus> => {
-  const { graphicsTier, gpuBenchmark, shader } = getConfig()
-  return graphicsStatus(graphicsTier, dir, state, gpuBenchmark, shader)
+  const { graphicsTier, gpuBenchmark, shader, horizon, fluidity } = getConfig()
+  return graphicsStatus(graphicsTier, dir, state, gpuBenchmark, shader, horizon, fluidity)
+}
+
+const horizonOf = (dir: string | null, state: PackState | null): Promise<HorizonStatus> => {
+  const { graphicsTier, gpuBenchmark, shader, horizon, fluidity } = getConfig()
+  return horizonStatus(graphicsTier, dir, state, horizon, shader, gpuBenchmark, fluidity)
 }
 
 /** Shader escolhido na página Shaders. Se o jogo está com outro (escolhido lá dentro), a próxima abertura troca. */
@@ -104,6 +112,11 @@ const handlers: Handlers = {
     if (patch.hud) {
       const { dir } = await activePack()
       if (dir) await applyHud(dir, config.hud)
+    }
+    if (patch.fluidity) {
+      const { dir, state } = await activePack()
+      const now = dir && (await statusOf(dir, state)).fluidity
+      if (dir && now) await applyFluidity(dir, config.fluidity.response, now.scale)
     }
     return config
   },
@@ -203,6 +216,29 @@ const handlers: Handlers = {
     await updateConfig({ gpuBenchmark: { gpu, score, at: Date.now() } })
     const { dir, state } = await activePack()
     return statusOf(dir, state)
+  },
+
+  'horizon:status': async () => {
+    const { dir, state } = await activePack()
+    return horizonOf(dir, state)
+  },
+  'horizon:set': async (patch) => {
+    const { dir, state } = await activePack()
+    const mod = state?.client?.horizon
+    if (!dir || !mod) throw new Error(t('err.horizonNoPack'))
+    const { enabled } = normalizeHorizon(patch, getConfig().horizon)
+    // Com o jogo aberto, os arquivos são dele: a próxima abertura baixa ou tira o mod.
+    if (!isGameBusy()) await (enabled ? ensureHorizon(dir, mod) : removeHorizon(dir))
+    await updateConfig({ horizon: normalizeHorizon(patch, getConfig().horizon) })
+    await requestRenderDistance(dir, enabled)
+    await requestHorizonRewrite(dir)
+    return horizonOf(dir, state)
+  },
+  'horizon:clear-map': async () => {
+    if (isGameBusy()) throw new Error(t('err.closeGameMap'))
+    const { dir, state } = await activePack()
+    if (dir) await clearHorizonMap(dir)
+    return horizonOf(dir, state)
   },
 
   'display:check': async () => checkDisplay((await activePack()).dir, isGameBusy),

@@ -1,5 +1,7 @@
 import type { VrrTech } from './display'
 import type { GraphicsChoice, GraphicsPreset, GraphicsTier, Reason } from './graphics'
+import type { HorizonConfig, HorizonFit, HorizonLimit, HorizonStep, HorizonQuality } from './horizon'
+import type { FluidityConfig, UpscaleStep } from './fluidity'
 import type { HudConfig } from './hud'
 import type { ShaderFit, ShaderLevel } from './shaders'
 import type { Language } from './i18n'
@@ -59,6 +61,10 @@ export interface AppConfig {
   shader: string
   /** Medidor de FPS na tela do jogo. */
   hud: HudConfig
+  /** Upscaler e resposta rápida. */
+  fluidity: FluidityConfig
+  /** Página Horizontes: o mod que desenha o terreno distante. */
+  horizon: HorizonConfig
   /** Medição do launcher para uma placa fora da tabela (só vale para a placa de mesmo nome). */
   gpuBenchmark?: { gpu: string; score: number; at: number } | null
   /** Avisos de G-Sync/FreeSync que o jogador já fechou (veja noticeId em display.ts). */
@@ -172,6 +178,73 @@ export interface PackShader {
   levels: Record<ShaderLevel, PackShaderLevel>
 }
 
+/** Chaves de um arquivo de configuração. O tipo importa: para o Distant Horizons, "0.4" entre aspas é outra coisa que 0.4. */
+export type SettingMap = Record<string, string | number | boolean>
+/** Medidas por distância em chunks (ms por quadro ou MB). Entre dois pontos vale a reta. */
+export type MeasuredTable = Record<string, number>
+
+/** Custo na placa de referência (GTX 1660 em 1080p), em ms por quadro num lugar pesado. */
+export interface HorizonCost {
+  /** Distância de renderização sem o horizonte: a diferença para 12 chunks, em que os shaders foram medidos. */
+  renderDistance: MeasuredTable
+  /**
+   * O que o horizonte acrescenta ao jogo na mesma distância de renderização: qualidade -> distância de renderização ->
+   * distância do horizonte -> ms. As duas distâncias se encostam: onde o jogo desenha mais, o horizonte desenha menos.
+   */
+  horizon: Record<HorizonQuality, Record<string, MeasuredTable>>
+}
+
+/**
+ * O mod da página Horizontes (client.horizon). O servidor já o tem; o jogador só baixa se ligar. Tudo o que muda com a
+ * versão do mod (chaves, valores, custos) vem do pack: atualizar o mod não pede launcher novo.
+ */
+export interface PackHorizon {
+  name: string
+  version: string
+  author: string
+  page: string
+  /** Nome do jar em mods/. */
+  file: string
+  url: string
+  sha1: string
+  size: number
+  /** Até onde o servidor já tem o terreno pronto, em km a partir do centro do mapa. */
+  mapKm: number
+  /** Memória do PC abaixo da qual o launcher não sugere. */
+  minRamMb: number
+  config: {
+    /** Caminho na pasta do jogo. */
+    file: string
+    /** Versão do formato (_version): arquivo de outra versão é refeito. */
+    version: number
+    /** Chaves que o launcher preenche. */
+    keys: { distance: string; overdraw: string; threads: string }
+    always: SettingMap
+    qualities: Record<HorizonQuality, SettingMap>
+  }
+  /** Onde o horizonte começa, em fração da distância de renderização: por shader, "nenhum" (sem shader) e "outro". */
+  overdraw: Record<string, string>
+  /**
+   * Neblina de cada shader para a distância do horizonte (id do shader -> opções dele). A de fábrica é feita para os
+   * chunks do jogo e esconderia o terreno distante. Só vale com o horizonte ligado.
+   */
+  fog: Record<string, Record<string, string>>
+  /** Pares, do mais bonito ao mais leve; o último é o mínimo que vale a pena. A distância de renderização é um teto. */
+  steps: HorizonStep[]
+  cost: {
+    /** Sem shader, a 12 chunks. */
+    plainMs: number
+    plain: HorizonCost
+    shader: HorizonCost
+    /** Quanto o horizonte pesa em cada shader (Complementary = 1). */
+    factor: Record<string, number>
+    /** O que o horizonte acrescenta ao processador de referência, por quadro. */
+    cpuMs: Record<HorizonQuality, MeasuredTable>
+    /** Memória de vídeo que a placa precisa ter. */
+    vramMb: Record<HorizonQuality, MeasuredTable>
+  }
+}
+
 /** Mapa de teclas do pack (client.keybinds): o launcher aplica preservando o que o jogador mudou. */
 export interface PackKeybinds {
   /** Sobe a cada mudança do mapa. */
@@ -189,6 +262,16 @@ export interface PackKeybinds {
 }
 
 /** Padrões do lado do jogador: texture packs ligados, gráficos por nível e teclas. */
+/** Medidas do upscaler do mod do grupo (fluidez.json do pack), na placa de referência. */
+export interface PackFluidity {
+  /** Tamanhos menores que a tela, do maior ao menor. */
+  steps: UpscaleStep[]
+  /** Tempo da ampliação por quadro, em 1080p. */
+  passMs: number
+  /** Parte do tempo da placa que depende dos pixels: por shader, "nenhum" (sem shader) e "outro". */
+  pixels: Record<string, number>
+}
+
 export interface PackClientDefaults {
   /** Caminhos (resourcepacks/...zip) ligados por padrão, na ordem (o último fica por cima). */
   resourcePacks: string[]
@@ -196,6 +279,10 @@ export interface PackClientDefaults {
   presets?: Record<GraphicsPreset, PackPreset>
   /** Shaders que o jogador pode escolher no launcher. O primeiro é o recomendado (o mesmo dos presets). */
   shaders?: PackShader[]
+  /** O mod de horizonte que o jogador pode ligar no launcher. */
+  horizon?: PackHorizon
+  /** O upscaler e a resposta rápida do mod do grupo (src/shared/fluidity.ts). */
+  fluidity?: PackFluidity
   /** Valores de vídeo que o pack usava antes dos presets ("options:renderDistance" -> "12"): referência da 1ª vez. */
   videoBaseline?: Record<string, string>
   keybinds?: PackKeybinds
@@ -283,7 +370,7 @@ export interface ServerAccess {
 
 // ---------- Tarefas, jogo e servidor dedicado ----------
 
-export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated' | 'shader'
+export type TaskKind = 'java' | 'version' | 'modpack' | 'launch' | 'dedicated' | 'shader' | 'horizon'
 
 export interface ProgressEvent {
   kind: TaskKind
@@ -298,6 +385,8 @@ export interface ProgressEvent {
 
 export interface GameState {
   running: boolean
+  /** O processo existe, mas a janela do jogo ainda não apareceu (só sem a janela de carregamento do NeoForge). */
+  opening?: boolean
   instanceId: string | null
   pid: number | null
 }
@@ -457,6 +546,8 @@ export interface GraphicsStatus {
   shaders: ShaderInfo[]
   /** Shader escolhido no launcher. */
   shader: string
+  /** Upscaler e resposta rápida, com o FPS de cada tamanho no nível e no shader em uso. null = o pack não traz. */
+  fluidity: { config: FluidityConfig; scale: number; suggested: number; options: Array<{ scale: number; level: GraphicsPreset; fps: number | null }> } | null
   /** Última aplicação na instância do pack. */
   applied: {
     preset: string
@@ -489,6 +580,39 @@ export interface ShaderInfo {
   /** O arquivo já está na pasta do jogo. */
   installed: boolean
   fit: ShaderFit
+}
+
+/** Uma opção da página Horizontes, com o FPS esperado se o resto ficar como está. */
+export interface HorizonOption<T> {
+  value: T
+  fps: number | null
+  limits: HorizonLimit[]
+}
+
+/** Situação da página Horizontes. */
+export interface HorizonStatus {
+  /** null = o pack ativo não traz o horizonte. */
+  mod: { name: string; version: string; author: string; page: string; size: number; mapKm: number } | null
+  config: HorizonConfig
+  /** A sugestão para este PC. */
+  best: HorizonFit | null
+  /** O que vale com a configuração atual: a sugestão ou os números do jogador. */
+  now: HorizonFit | null
+  /** Em lugar pesado: hoje, sem o horizonte; com a sugestão; e com a configuração atual. */
+  fps: { off: number | null; best: number | null; now: number | null }
+  /** Sem o horizonte: nível de gráficos, distância de renderização e tamanho da imagem (upscaler). */
+  off: { level: GraphicsPreset; renderDistance: number; scale: number }
+  /** Shader em uso (null = nenhum). */
+  shader: string | null
+  /** A neblina do shader em uso recua com o horizonte ligado. */
+  fog: boolean
+  options: { distance: HorizonOption<number>[]; renderDistance: HorizonOption<number>[]; quality: HorizonOption<HorizonQuality>[] }
+  /** Distância de renderização mudada pelo jogador dentro do jogo (null = a do launcher). */
+  inGame: number | null
+  /** O mod já está na pasta do jogo. */
+  installed: boolean
+  /** Terreno salvo neste computador, em bytes. */
+  mapBytes: number
 }
 
 export const DEFAULT_SESSION_PORT = 25585

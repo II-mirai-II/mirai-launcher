@@ -136,6 +136,8 @@ export interface HardwareVerdict {
   }
   /** Quanto o monitor pesa (1080p = 1). */
   displayFactor: number
+  /** Hz do monitor (60 quando não deu para ler). */
+  hz: number
   /** Monitor de 120 Hz ou mais. */
   highRefresh: boolean
   /** A placa não está na tabela e o PC não é híbrido: vale medir no launcher. */
@@ -143,6 +145,15 @@ export interface HardwareVerdict {
   /** Frases curtas para mostrar ao jogador. */
   reasons: Reason[]
 }
+
+/** O que a conta de FPS precisa saber do PC. */
+export type PcPower = Pick<HardwareVerdict, 'cpuPreset' | 'displayFactor' | 'highRefresh' | 'hz' | 'laptop' | 'scores'>
+
+/**
+ * Nível pela medição do modpack neste PC, antes dos tetos de memória e processador. `reaches` = ele entrega os quadros
+ * do monitor; false = é só o mais perto que dá. null = sem medição: vale a tabela de notas.
+ */
+export type MeasuredLevel = (pc: PcPower) => { level: GraphicsPreset; reaches: boolean } | null
 
 /** Adaptadores que não são placa de vídeo de verdade (área de trabalho remota, monitores virtuais, VMs). */
 const VIRTUAL = /basic display|basic render|remote display|virtual|parsec|vmware|virtualbox|hyper-v|citrix|displaylink|spacedesk|jzfs|idd|meta |oculus|luminon|duet|splashtop|teamviewer|anydesk|rdp/i
@@ -228,7 +239,7 @@ export function displayFactor(display: DisplayInfo | null | undefined): number {
   return ratio ** 0.75
 }
 
-export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
+export function classifyHardware(hw: HardwareInfo, measured?: MeasuredLevel): HardwareVerdict {
   const verdicts = hw.gpus.filter((g) => !isVirtualAdapter(g.name)).map(classifyGpu)
   const effective = (v: GpuVerdict): number => v.score ?? scoreFromVram(v.gpu.vramMb) ?? 0
   const best = verdicts.reduce<GpuVerdict | null>(
@@ -271,10 +282,9 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
     budget /= factor
     reasons.push({ key: factor > 1 ? 'hw.displayHeavy' : 'hw.displayLight', params: { res: `${hw.display.width}×${hw.display.height}` } })
   }
-  if (hw.display && isHighRefresh(hw.display)) {
-    budget *= HIGH_REFRESH_FACTOR
-    reasons.push({ key: 'hw.highRefresh', params: { hz: round(hw.display.refreshHz) } })
-  }
+  const highRefresh = Boolean(hw.display && isHighRefresh(hw.display))
+  if (highRefresh) budget *= HIGH_REFRESH_FACTOR
+  const hz = hw.display?.refreshHz || 60
   const laptop = Boolean(hw.battery) || Boolean(best?.laptop)
   if (hw.battery) {
     // Notebook esquenta e baixa o clock em sessões longas; na bateria cai mais ainda.
@@ -282,7 +292,15 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
     reasons.push({ key: 'hw.battery' })
   }
 
-  let preset = presetForBudget(budget)
+  const cpu = cpuScore(hw.cpu).score ?? scoreFromThreads(hw.threads)
+  const cpuPreset = presetForCpu(cpu, hw.threads)
+  const power: PcPower = { cpuPreset, displayFactor: factor, highRefresh, hz, laptop, scores: { gpu: gpuNote, budget: round(budget), cpu: round(cpu), source } }
+
+  // ---- o nível: pelos quadros medidos no modpack ou, em pack sem medição, pela nota
+  const byFrames = gpuNote === null ? null : (measured?.(power) ?? null)
+  let preset = byFrames?.level ?? presetForBudget(budget)
+  if (byFrames) reasons.push({ key: byFrames.reaches ? 'hw.goal' : 'hw.goalClose', params: { hz: round(hz) } })
+  else if (highRefresh) reasons.push({ key: 'hw.highRefresh', params: { hz: round(hz) } })
 
   // ---- tetos: VRAM e RAM
   const vcap = best ? vramCap(best.gpu.vramMb, best.integrated) : null
@@ -298,8 +316,6 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
 
   // ---- processador: limita distância e entidades; o shader (que desenha o terreno de novo para as sombras)
   // fica no máximo um degrau acima do que o processador segura.
-  const cpu = cpuScore(hw.cpu).score ?? scoreFromThreads(hw.threads)
-  const cpuPreset = presetForCpu(cpu, hw.threads)
   const shaderCap = byRank(PRESET_RANK[cpuPreset] + 1)
   if (PRESET_RANK[shaderCap] < PRESET_RANK[preset]) {
     preset = shaderCap
@@ -309,16 +325,12 @@ export function classifyHardware(hw: HardwareInfo): HardwareVerdict {
   if (detailPreset !== preset) reasons.push({ key: 'hw.cpuDetailCap', params: { threads: hw.threads }, preset: detailPreset })
 
   return {
+    ...power,
     preset,
     detailPreset,
-    cpuPreset,
     memoryCap: vcap && rcap ? minPreset(vcap, rcap) : (vcap ?? rcap),
     gpu: best,
     hybrid,
-    laptop,
-    scores: { gpu: gpuNote, budget: round(budget), cpu: round(cpu), source },
-    displayFactor: factor,
-    highRefresh: Boolean(hw.display && isHighRefresh(hw.display)),
     needsBenchmark,
     reasons
   }
@@ -458,6 +470,10 @@ export interface GraphicsRecord {
   force?: boolean
   /** O jogador voltou ao shader do launcher na página Shaders: troca na próxima abertura, sem mexer no vídeo. */
   reshade?: boolean
+  /** Distância de renderização escolhida na página Horizontes: vale uma vez, por cima da que ele tinha no jogo. */
+  redistance?: boolean
+  /** A distância que o jogador tinha posto no jogo antes do horizonte: volta quando ele desligar. */
+  ownDistance?: string
   renderDistanceDone?: boolean
   appliedAt: number
   /** Opções de vídeo que o preset pediu na última aplicação ("options:renderDistance", "sodium:quality.leaves_quality"). */
@@ -665,7 +681,7 @@ export function planVideo(
 }
 
 /** "1.0" e "1", "\"true\"" e "true" são o mesmo valor. */
-function sameValue(a: string, b: string): boolean {
+export function sameValue(a: string, b: string): boolean {
   const norm = (s: string): string => {
     const t = s.trim().replace(/^"(.*)"$/, '$1').toLowerCase()
     const n = Number(t)

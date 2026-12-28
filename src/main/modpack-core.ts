@@ -1,18 +1,25 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
+import { MIN_SCALE, type UpscaleStep } from '@shared/fluidity'
 import { GRAPHICS_PRESETS, GRAPHICS_TIERS, type GraphicsPreset, type GraphicsTier } from '@shared/graphics'
+import { HORIZON_DISTANCES, HORIZON_QUALITIES, RENDER_DISTANCES, type HorizonQuality, type HorizonStep } from '@shared/horizon'
 import { SHADER_LEVELS, type ShaderLevel } from '@shared/shaders'
 import type {
+  HorizonCost,
+  MeasuredTable,
   PackClientDefaults,
   PackFile,
+  PackFluidity,
   PackGraphicsTier,
+  PackHorizon,
   PackKeybinds,
   PackManifest,
   PackPreset,
   PackShader,
   PackShaderLevel,
   PackShaderSource,
-  PackState
+  PackState,
+  SettingMap
 } from '@shared/types'
 import { t } from './i18n'
 
@@ -25,7 +32,7 @@ export const PACK_FILE_NAME = 'mirai-pack.json'
  * Versão da leitura do bloco "client". O estado da instância guarda o bloco já lido: quando o launcher passa a entender
  * algo novo, sobe este número e o pack é conferido de novo (sem baixar nada), mesmo com o manifesto igual.
  */
-export const CLIENT_FORMAT = 2
+export const CLIENT_FORMAT = 3
 
 /** Caminho relativo seguro: sem absoluto, sem "..", sem unidade (C:), sem barra invertida. */
 export function isSafeRelativePath(path: string): boolean {
@@ -151,6 +158,8 @@ function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | unde
   }
   // Sem os níveis do pack não há opções de vídeo para acompanhar o shader.
   const shaders = presets ? parseShaders(c.shaders, inPack) : []
+  const horizon = presets ? parseHorizon(c.horizon) : null
+  const fluidity = presets ? parseFluidity(c.fluidity) : null
   const videoBaseline = stringMap(c.videoBaseline, /^(options:[A-Za-z][\w.]*|sodium:[a-z_]+(\.[a-z_]+)*)$/)
   const keybinds = parseKeybinds(c.keybinds)
   if (!resourcePacks.length && !graphics && !presets && !keybinds) return undefined
@@ -159,6 +168,8 @@ function parseClient(raw: unknown, files: PackFile[]): PackClientDefaults | unde
     ...(graphics ? { graphics } : {}),
     ...(presets ? { presets } : {}),
     ...(shaders.length ? { shaders } : {}),
+    ...(horizon ? { horizon } : {}),
+    ...(fluidity ? { fluidity } : {}),
     ...(videoBaseline ? { videoBaseline } : {}),
     ...(keybinds ? { keybinds } : {})
   }
@@ -208,6 +219,112 @@ function parseShaderSource(raw: unknown, fileInPack: boolean): PackShaderSource 
   if (typeof s.url !== 'string' || !HTTPS.test(s.url) || typeof s.sha1 !== 'string' || !SHA1_REGEX.test(s.sha1)) return null
   if (typeof s.size !== 'number' || !Number.isInteger(s.size) || s.size <= 0) return null
   return { type: 'download', url: s.url, sha1: s.sha1.toLowerCase(), size: s.size }
+}
+
+const JAR_NAME = /^[^\\/:*?"<>|\r\n]{1,150}\.jar$/i
+const SETTING_KEY = /^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/
+
+/** Chaves de configuração com o tipo de cada valor; uma inválida derruba o mapa inteiro. */
+function settingMap(raw: unknown): SettingMap | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const entries = Object.entries(raw as Record<string, unknown>)
+  const valid = entries.every(([k, v]) => SETTING_KEY.test(k) && (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && SAFE_VALUE.test(v))))
+  return valid && entries.length ? (Object.fromEntries(entries) as SettingMap) : null
+}
+
+/** Medidas por distância em chunks. */
+function measuredTable(raw: unknown): MeasuredTable | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const entries = Object.entries(raw as Record<string, unknown>)
+  return entries.length && entries.every(([k, v]) => /^\d{1,3}$/.test(k) && typeof v === 'number' && Math.abs(v) < 100_000) ? (Object.fromEntries(entries) as MeasuredTable) : null
+}
+
+function perQuality<T>(raw: unknown, parse: (v: unknown) => T | null): Record<HorizonQuality, T> | null {
+  const out: Partial<Record<HorizonQuality, T>> = {}
+  for (const q of HORIZON_QUALITIES) {
+    const v = parse((raw as Record<string, unknown> | null | undefined)?.[q])
+    if (v === null) return null
+    out[q] = v
+  }
+  return out as Record<HorizonQuality, T>
+}
+
+/**
+ * O mod da página Horizontes. As partes dependem umas das outras (custos, qualidades, passos): faltou uma, o bloco
+ * inteiro fica de fora, e a página diz que o pack não tem o horizonte.
+ */
+function parseHorizon(raw: unknown): PackHorizon | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const h = raw as Record<string, unknown>
+  const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+  const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' && v.length <= 80 ? v : null)
+  const positive = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
+  const [name, version, author] = [text(h.name), text(h.version), text(h.author)]
+  const [size, mapKm, minRamMb] = [positive(h.size), positive(h.mapKm), positive(h.minRamMb)]
+  if (!name || !version || !author || !size || !mapKm || !minRamMb) return null
+  if (typeof h.page !== 'string' || !HTTPS.test(h.page) || typeof h.url !== 'string' || !HTTPS.test(h.url)) return null
+  if (typeof h.file !== 'string' || !JAR_NAME.test(h.file) || typeof h.sha1 !== 'string' || !SHA1_REGEX.test(h.sha1)) return null
+
+  const [c, keys, cost] = [obj(h.config), obj(obj(h.config).keys), obj(h.cost)]
+  const always = settingMap(c.always)
+  const qualities = perQuality(c.qualities, settingMap)
+  const key = (v: unknown): string | null => (typeof v === 'string' && SETTING_KEY.test(v) ? v : null)
+  const [distance, overdraw, threads] = [key(keys.distance), key(keys.overdraw), key(keys.threads)]
+  const configVersion = positive(c.version)
+  if (typeof c.file !== 'string' || !c.file.startsWith('config/') || !isSafeRelativePath(c.file)) return null
+  if (!always || !qualities || !distance || !overdraw || !threads || !configVersion) return null
+
+  const steps = (Array.isArray(h.steps) ? h.steps : [])
+    .map(obj)
+    .filter((s) => HORIZON_DISTANCES.includes(s.distance as number) && HORIZON_QUALITIES.includes(s.quality as HorizonQuality) && RENDER_DISTANCES.includes(s.renderDistance as number)) as unknown as HorizonStep[]
+  const overdraws = stringMap(h.overdraw, SHADER_ID)
+  const costTable = (v: unknown): HorizonCost | null => {
+    const renderDistance = measuredTable(obj(v).renderDistance)
+    const horizon = perQuality(obj(v).horizon, (q) => {
+      const tables = Object.entries(obj(q)).map(([rd, t]) => [rd, /^\d{1,2}$/.test(rd) ? measuredTable(t) : null] as const)
+      return tables.length && tables.every(([, t]) => t) ? (Object.fromEntries(tables) as Record<string, MeasuredTable>) : null
+    })
+    return renderDistance && horizon ? { renderDistance, horizon } : null
+  }
+  const [plainMs, plain, shader] = [positive(cost.plainMs), costTable(cost.plain), costTable(cost.shader)]
+  const [cpuMs, vramMb] = [perQuality(cost.cpuMs, measuredTable), perQuality(cost.vramMb, measuredTable)]
+  const factor = Object.fromEntries(Object.entries(obj(cost.factor)).filter(([k, v]) => SHADER_ID.test(k) && positive(v) !== null)) as Record<string, number>
+  const fog = Object.fromEntries(
+    Object.entries(obj(h.fog)).flatMap(([id, raw]) => {
+      const options = SHADER_ID.test(id) ? stringMap(raw, SHADER_OPTION_REGEX) : undefined
+      return options ? [[id, options]] : []
+    })
+  )
+  if (!steps.length || !overdraws?.outro || !plainMs || !plain || !shader || !cpuMs || !vramMb) return null
+  return {
+    name,
+    version,
+    author,
+    page: h.page,
+    file: h.file,
+    url: h.url,
+    sha1: h.sha1.toLowerCase(),
+    size,
+    mapKm,
+    minRamMb,
+    config: { file: c.file, version: configVersion, keys: { distance, overdraw, threads }, always, qualities },
+    overdraw: overdraws,
+    fog,
+    steps: steps.map(({ distance, quality, renderDistance, loss }) => ({ distance, quality, renderDistance, ...(typeof loss === 'number' && loss >= 0 ? { loss } : {}) })),
+    cost: { plainMs, plain, shader, factor, cpuMs, vramMb }
+  }
+}
+
+/** Medidas do upscaler do mod do grupo. Bloco incompleto fica de fora, e o jogo segue com a imagem inteira. */
+function parseFluidity(raw: unknown): PackFluidity | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const f = raw as Record<string, unknown>
+  const steps = (Array.isArray(f.steps) ? (f.steps as Array<Partial<UpscaleStep> | null>) : []).flatMap((s): UpscaleStep[] =>
+    typeof s?.scale === 'number' && Number.isInteger(s.scale) && s.scale >= MIN_SCALE && s.scale < 100 && typeof s.loss === 'number' && s.loss > 0 ? [{ scale: s.scale, loss: s.loss }] : []
+  )
+  const pixels = Object.fromEntries(Object.entries((f.pixels as Record<string, unknown> | null) ?? {}).filter(([k, v]) => SHADER_ID.test(k) && typeof v === 'number' && v >= 0 && v <= 1)) as Record<string, number>
+  if (!steps.length || typeof f.passMs !== 'number' || !(f.passMs >= 0 && f.passMs < 100) || pixels.outro === undefined) return null
+  return { steps: steps.sort((a, b) => b.scale - a.scale), passMs: f.passMs, pixels }
 }
 
 const SHADER_OPTION_REGEX = /^[A-Za-z0-9_]+$/
